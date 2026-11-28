@@ -411,7 +411,7 @@ export function InteractiveFeatureDemo({ feature }: { feature: DemoFeatureId }) 
         <div className="kl2-demo-bar">
           <div className="kl2-demo-url">
             <Scissors size={14} />
-            <span>kronner.vercel.app/b/navalha-sul</span>
+            <span>kronnertec.com.br/b/navalha-sul</span>
           </div>
           <span className="kl2-app-pill-tag">
             <Copy size={12} /> Link na bio
