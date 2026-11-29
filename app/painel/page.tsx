@@ -4,7 +4,7 @@ import {pendingHolidays} from '@/lib/holidays';
 import ShareGuide from '@/components/share-guide';
 import {BrandLogo} from '@/components/BrandLogo';
 import {KronnerEntrance} from '@/components/painel/KronnerEntrance';
-import {ClientsPanel} from '@/components/painel/ClientsPanel';
+import {ClientsPanel,toWhatsAppDigits} from '@/components/painel/ClientsPanel';
 import {FinancePanel} from '@/components/painel/FinancePanel';
 import {ReportsPanel} from '@/components/painel/ReportsPanel';
 import {EmployeesPanel} from '@/components/painel/EmployeesPanel';
@@ -328,16 +328,48 @@ export default function Dashboard(){
   const allDue=data?.charges.filter(c=>c.due>=from&&c.due<=to)||[];
 
   const notices:Row[]=[];
-  pending.filter(c=>debtStatus(c.amount,paid(c.id),c.due,cfg.grace)==='Atrasado').forEach(c=>notices.push({
-    title:c.category==='monthly'?'Mensalidade em atraso':'Pagamento em atraso',
-    text:`${client(c.client)} · ${c.description} · ${money(c.amount-paid(c.id))}`,
-    tab:'finance',
-    danger:true
-  }));
+  const shopDisplayLabel=(name||data?.shop.name||'nossa barbearia').trim();
+  const baseBookingLink=data?.shop.slug&&typeof window!=='undefined'
+    ? (role==='employee'&&identity.id?`${location.origin}/b/${data.shop.slug}?p=${identity.id}`:`${location.origin}/b/${data.shop.slug}`)
+    : '';
+  pending.filter(c=>debtStatus(c.amount,paid(c.id),c.due,cfg.grace)==='Atrasado').forEach(c=>{
+    const remaining=c.amount-paid(c.id);
+    const clName=client(c.client);
+    const first=clName.trim().split(/\s+/)[0]||'parceiro';
+    const digits=toWhatsAppDigits(clientPhone(c.client));
+    const dueBr=(c.due||'').slice(0,10).split('-').reverse().join('/');
+    const waMsg=digits
+      ? `https://wa.me/${digits}?text=${encodeURIComponent(`Fala, ${first}! Tudo bem? Passando aqui da ${shopDisplayLabel} só para lembrar gentilmente que ficou uma pendência em aberto de ${money(remaining)} referente a "${c.description}"${dueBr?` (vencimento em ${dueBr})`:''}. Assim que puder me dar um retorno para acertarmos, agradeço demais! Valeu! 🤝`)}`
+      : '';
+    notices.push({
+      title:c.category==='monthly'?'Mensalidade em atraso':'Pagamento em atraso',
+      text:`${clName} · ${c.description} · ${money(remaining)}`,
+      tab:'clients',
+      danger:true,
+      whatsappHref:waMsg,
+      whatsappLabel:'Lembrar no WhatsApp'
+    });
+  });
 
   data?.clients.forEach(c=>{
     const last=data.appointments.filter(a=>a.client===c.id&&a.status==='done').sort((a,b)=>b.starts.localeCompare(a.starts))[0];
-    if(last&&Date.now()-Date.parse(last.starts)>(cfg.returnDays||30)*86400000)notices.push({title:'Cliente há +30 dias sem cortar',text:c.name+' · último atendimento em '+localDay(last.starts).split('-').reverse().join('/'),tab:'clients'});
+    const diffDays=last?Math.floor((Date.now()-Date.parse(last.starts))/86400000):0;
+    if(last&&diffDays>(cfg.returnDays||30)){
+      const first=(c.name||'').trim().split(/\s+/)[0]||'parceiro';
+      const digits=toWhatsAppDigits(c.phone);
+      const canShare=role==='owner'||role==='partner'||identity.can_share_link;
+      const linkPart=canShare&&baseBookingLink?` Se quiser já escolher o melhor horário direto na nossa agenda: ${baseBookingLink}`:' Me chama aqui que já separo um horário top pra você!';
+      const waMsg=digits
+        ? `https://wa.me/${digits}?text=${encodeURIComponent(`Fala, ${first}! Tudo certo, parceiro? Já faz ${diffDays} dias desde o seu último corte aqui na ${shopDisplayLabel}! Bora dar um talento no visual essa semana?${linkPart} 💈`)}`
+        : '';
+      notices.push({
+        title:`Cliente há +${cfg.returnDays||30} dias sem cortar`,
+        text:`${c.name} · há ${diffDays} dias (último em ${localDay(last.starts).split('-').reverse().join('/')})`,
+        tab:'clients',
+        whatsappHref:waMsg,
+        whatsappLabel:'Chamar no WhatsApp'
+      });
+    }
   });
 
   data?.recurring.filter(r=>r.variable&&r.active).forEach(r=>notices.push({title:'Confira o valor deste mês',text:r.name+' · vencimento dia '+r.day,tab:'finance'}));
@@ -1182,10 +1214,10 @@ export default function Dashboard(){
                           <small>{clientPhone(selectedApt.client)||'Telefone não informado'}</small>
                         </div>
                       </div>
-                      {clientPhone(selectedApt.client)&&(
+                      {toWhatsAppDigits(clientPhone(selectedApt.client))&&(
                         <a
                           className="whatsapp-pill"
-                          href={'https://wa.me/'+clientPhone(selectedApt.client).replace(/\D/g,'')}
+                          href={'https://wa.me/'+toWhatsAppDigits(clientPhone(selectedApt.client))}
                           target="_blank"
                           rel="noreferrer"
                           aria-label="Conversar no WhatsApp"
@@ -1327,6 +1359,8 @@ export default function Dashboard(){
               professionals={data.professionals as any}
               cfg={data.shop.cfg as unknown as ShopConfig}
               identity={identity}
+              shopName={name||data.shop.name}
+              bookingUrl={shareUrl}
               onNewClient={()=>M({type:'client'})}
               onReceiveCharge={(ch:ChargeRow)=>M({type:'pay',item:ch})}
             />
@@ -1495,7 +1529,19 @@ export default function Dashboard(){
                         </button>
                       </div>
                     ):(
-                      <button className="btn" onClick={()=>T(n.tab)}>Conferir</button>
+                      <div className="actions" style={{margin:0}}>
+                        {n.whatsappHref&&(
+                          <a
+                            className="btn primary"
+                            href={n.whatsappHref}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            <MessageCircle size={15}/> {n.whatsappLabel||'WhatsApp'}
+                          </a>
+                        )}
+                        <button className="btn" onClick={()=>T(n.tab)}>Conferir</button>
+                      </div>
                     )}
                   </div>
                 ))}

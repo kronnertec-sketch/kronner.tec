@@ -33,9 +33,23 @@ type ClientsPanelProps = {
   professionals: ProfessionalRow[];
   cfg: ShopConfig;
   identity: IdentityInfo;
+  shopName?: string;
+  bookingUrl?: string;
   onNewClient: () => void;
   onReceiveCharge: (charge: ChargeRow) => void;
 };
+
+export function toWhatsAppDigits(rawPhone?: string | null): string {
+  const digits = (rawPhone || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10 || digits.length === 11) return `55${digits}`;
+  return digits;
+}
+
+function clientFirstName(fullName?: string | null): string {
+  const clean = (fullName || '').trim().split(/\s+/)[0];
+  return clean || 'parceiro';
+}
 
 function daysBetween(olderYmd: string, newerYmd: string): number {
   const a = new Date(olderYmd + 'T12:00:00Z').getTime();
@@ -59,6 +73,8 @@ export function ClientsPanel({
   professionals,
   cfg,
   identity,
+  shopName,
+  bookingUrl,
   onNewClient,
   onReceiveCharge,
 }: ClientsPanelProps) {
@@ -68,7 +84,10 @@ export function ClientsPanel({
   const isManager = identity.role === 'owner' || identity.role === 'partner';
   const canSeeFinance = isManager || identity.finance;
   const canPay = isManager || identity.can_register_payment;
-  const nowDay = today();
+  const canShareBooking = isManager || identity.can_share_link;
+  const shopLabel = (shopName || '').trim() || 'nossa barbearia';
+  const returnThresholdDays = Math.max(1, Number(cfg.returnDays || 30));
+  const nowDay = today(cfg.timezone);
 
   const profMap = useMemo(
     () => new Map(professionals.map(p => [p.id, p.name])),
@@ -204,7 +223,7 @@ export function ClientsPanel({
       const last = lastDoneByClient.get(client.id);
       if (!last) continue;
       const diff = daysBetween(last.day, nowDay);
-      if (diff >= 30) {
+      if (diff >= returnThresholdDays) {
         list.push({
           client,
           lastDay: last.day,
@@ -216,7 +235,7 @@ export function ClientsPanel({
     }
     list.sort((a, b) => b.daysAway - a.daysAway);
     return list;
-  }, [clients, lastDoneByClient, nowDay]);
+  }, [clients, lastDoneByClient, nowDay, returnThresholdDays]);
 
   const q = query.trim().toLowerCase();
   const matchClient = (c: ClientRow) =>
@@ -295,7 +314,7 @@ export function ClientsPanel({
           className={`kr-pill-tab ${view === 'inactive30' ? 'active' : ''}`}
           onClick={() => setView('inactive30')}
         >
-          <Clock size={15} /> +30 dias sem cortar
+          <Clock size={15} /> +{returnThresholdDays} dias sem cortar
           <span className="kr-badge">{inactive30Rows.length}</span>
         </button>
       </div>
@@ -330,7 +349,7 @@ export function ClientsPanel({
                     const last = lastDoneByClient.get(client.id);
                     const mem = membershipByClient.get(client.id);
                     const memProf = mem ? profMap.get(mem.professional) : null;
-                    const digits = (client.phone || '').replace(/\D/g, '');
+                    const digits = toWhatsAppDigits(client.phone);
                     return (
                       <tr key={client.id}>
                         <td>
@@ -398,34 +417,54 @@ export function ClientsPanel({
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredPending.map(row => (
-                    <tr key={row.charge.id}>
-                      <td>
-                        <strong>{row.client.name}</strong>
-                        <div className="kr-cell-sub">{row.client.phone}</div>
-                      </td>
-                      <td>
-                        <span>{formatBrDate(row.date)}</span>
-                        <div className="kr-cell-sub">{row.serviceName}</div>
-                      </td>
-                      <td>{row.professionalName}</td>
-                      <td className="num mono">
-                        <strong>{money(row.remaining)}</strong>
-                        <div className="kr-cell-sub">Pendente</div>
-                      </td>
-                      <td className="num">
-                        {canPay && (
-                          <button
-                            type="button"
-                            className="btn primary small"
-                            onClick={() => onReceiveCharge(row.charge)}
-                          >
-                            Confirmar pagamento
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {filteredPending.map(row => {
+                    const digits = toWhatsAppDigits(row.client.phone);
+                    const firstName = clientFirstName(row.client.name);
+                    const pendingMsg = encodeURIComponent(
+                      `Fala, ${firstName}! Tudo certo? Passando aqui da ${shopLabel} só para combinar o acerto de ${money(row.remaining)} referente ao seu atendimento (${row.serviceName}). Quando puder me dar um retorno, agradeço! Valeu! 🤝`
+                    );
+                    return (
+                      <tr key={row.charge.id}>
+                        <td>
+                          <strong>{row.client.name}</strong>
+                          <div className="kr-cell-sub">{row.client.phone}</div>
+                        </td>
+                        <td>
+                          <span>{formatBrDate(row.date)}</span>
+                          <div className="kr-cell-sub">{row.serviceName}</div>
+                        </td>
+                        <td>{row.professionalName}</td>
+                        <td className="num mono">
+                          <strong>{money(row.remaining)}</strong>
+                          <div className="kr-cell-sub">Pendente</div>
+                        </td>
+                        <td className="num">
+                          <div className="kr-actions-row" style={{ justifyContent: 'flex-end' }}>
+                            {digits && (
+                              <a
+                                className="btn small"
+                                href={`https://wa.me/${digits}?text=${pendingMsg}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Enviar lembrete amigável no WhatsApp"
+                              >
+                                <MessageCircle size={14} /> WhatsApp
+                              </a>
+                            )}
+                            {canPay && (
+                              <button
+                                type="button"
+                                className="btn primary small"
+                                onClick={() => onReceiveCharge(row.charge)}
+                              >
+                                Confirmar pagamento
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -450,38 +489,58 @@ export function ClientsPanel({
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredOverdue.map(row => (
-                    <tr key={row.charge.id}>
-                      <td>
-                        <strong>{row.client.name}</strong>
-                        <div className="kr-cell-sub">{row.client.phone}</div>
-                      </td>
-                      <td>
-                        <span>{formatBrDate(row.dueDate)}</span>
-                        <div className="kr-cell-sub danger-text">
-                          {row.daysLate} {row.daysLate === 1 ? 'dia' : 'dias'} em atraso
-                        </div>
-                      </td>
-                      <td>
-                        <span>{row.charge.description}</span>
-                        <div className="kr-cell-sub">{row.professionalName}</div>
-                      </td>
-                      <td className="num mono danger-text">
-                        <strong>{money(row.remaining)}</strong>
-                      </td>
-                      <td className="num">
-                        {canPay && (
-                          <button
-                            type="button"
-                            className="btn primary small"
-                            onClick={() => onReceiveCharge(row.charge)}
-                          >
-                            Registrar pagamento
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {filteredOverdue.map(row => {
+                    const digits = toWhatsAppDigits(row.client.phone);
+                    const firstName = clientFirstName(row.client.name);
+                    const overdueMsg = encodeURIComponent(
+                      `Fala, ${firstName}! Tudo bem? Passando aqui da ${shopLabel} só para lembrar gentilmente que ficou uma pendência em aberto de ${money(row.remaining)} referente a "${row.charge.description}" (vencimento em ${formatBrDate(row.dueDate)}). Assim que puder me dar um retorno para acertarmos, agradeço demais! Valeu! 🤝`
+                    );
+                    return (
+                      <tr key={row.charge.id}>
+                        <td>
+                          <strong>{row.client.name}</strong>
+                          <div className="kr-cell-sub">{row.client.phone}</div>
+                        </td>
+                        <td>
+                          <span>{formatBrDate(row.dueDate)}</span>
+                          <div className="kr-cell-sub danger-text">
+                            {row.daysLate} {row.daysLate === 1 ? 'dia' : 'dias'} em atraso
+                          </div>
+                        </td>
+                        <td>
+                          <span>{row.charge.description}</span>
+                          <div className="kr-cell-sub">{row.professionalName}</div>
+                        </td>
+                        <td className="num mono danger-text">
+                          <strong>{money(row.remaining)}</strong>
+                        </td>
+                        <td className="num">
+                          <div className="kr-actions-row" style={{ justifyContent: 'flex-end' }}>
+                            {digits && (
+                              <a
+                                className="btn small"
+                                href={`https://wa.me/${digits}?text=${overdueMsg}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                title="Enviar lembrete suave de pagamento no WhatsApp"
+                              >
+                                <MessageCircle size={14} /> Lembrar no WhatsApp
+                              </a>
+                            )}
+                            {canPay && (
+                              <button
+                                type="button"
+                                className="btn primary small"
+                                onClick={() => onReceiveCharge(row.charge)}
+                              >
+                                Registrar pagamento
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -492,7 +551,9 @@ export function ClientsPanel({
       {view === 'inactive30' && (
         <div className="card kr-list-card">
           {filteredInactive.length === 0 ? (
-            <p className="empty-state">Nenhum cliente sem atendimento há mais de 30 dias.</p>
+            <p className="empty-state">
+              Nenhum cliente sem atendimento há mais de {returnThresholdDays} dias.
+            </p>
           ) : (
             <div className="kr-table-wrap">
               <table className="kr-table">
@@ -506,9 +567,14 @@ export function ClientsPanel({
                 </thead>
                 <tbody>
                   {filteredInactive.map(row => {
-                    const digits = (row.client.phone || '').replace(/\D/g, '');
+                    const digits = toWhatsAppDigits(row.client.phone);
+                    const firstName = clientFirstName(row.client.name);
+                    const linkPart =
+                      canShareBooking && bookingUrl
+                        ? ` Se quiser já escolher o melhor horário direto na nossa agenda: ${bookingUrl}`
+                        : ' Me chama aqui que já separo um horário top pra você!';
                     const msg = encodeURIComponent(
-                      `Olá ${row.client.name.split(' ')[0]}! Já faz ${row.daysAway} dias desde seu último atendimento por aqui. Quer agendar seu próximo horário?`
+                      `Fala, ${firstName}! Tudo certo, parceiro? Já faz ${row.daysAway} dias desde o seu último corte aqui na ${shopLabel}! Bora dar um talento no visual essa semana?${linkPart} 💈`
                     );
                     return (
                       <tr key={row.client.id}>
@@ -531,10 +597,11 @@ export function ClientsPanel({
                         <td className="num">
                           {digits && (
                             <a
-                              className="btn small"
+                              className="btn primary small"
                               href={`https://wa.me/${digits}?text=${msg}`}
                               target="_blank"
                               rel="noreferrer"
+                              title="Chamar cliente no WhatsApp com mensagem pronta"
                             >
                               <MessageCircle size={14} /> Chamar no WhatsApp
                             </a>

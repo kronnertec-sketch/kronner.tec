@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { isAllowedPushEndpoint } from '../lib/server-push';
 import { formatRpcError } from '../lib/supabase';
+import { toWhatsAppDigits } from '../components/painel/ClientsPanel';
 import { today } from '../lib/domain';
 
 test('isAllowedPushEndpoint allows only official browser Web Push services and blocks SSRF', () => {
@@ -225,4 +226,11 @@ test('Post-cutover lockdown enforces production-only Clerk issuer, removes dangl
   const nextCfg = fs.readFileSync(path.join(process.cwd(), 'next.config.ts'), 'utf8');
   assert.equal(nextCfg.includes('electric-ibex-2341.clerk.accounts.dev'), false, 'CSP fallback must point to production Clerk');
   assert.ok(nextCfg.includes('clerkAccountsHost'), 'CSP must allow accounts.kronnertec.com.br');
+});
+
+test('toWhatsAppDigits normalizes Brazilian numbers to 55 prefix for wa.me links', () => {
+  assert.equal(toWhatsAppDigits('+5534999998888'), '5534999998888');
+  assert.equal(toWhatsAppDigits('(34) 99999-8888'), '5534999998888');
+  assert.equal(toWhatsAppDigits('3432101234'), '553432101234');
+  assert.equal(toWhatsAppDigits(''), '');
 });

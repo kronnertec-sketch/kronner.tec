@@ -24,6 +24,7 @@ export type ShopConfig = {
   overtimeMinutes?: number;
   cancelMinutes: number;
   grace: number;
+  returnDays?: number;
   creditFee: number;
   debitFee: number;
   city: string;
