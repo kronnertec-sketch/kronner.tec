@@ -206,3 +206,23 @@ test('13-Point Security Audit SQL & API routes enforce all critical hardening in
   assert.ok(webhookRoute.includes("case 'charge.refunded':"), 'webhook must handle charge.refunded');
   assert.ok(webhookRoute.includes("case 'charge.dispute.created':"), 'webhook must handle charge.dispute.created');
 });
+
+test('Post-cutover lockdown enforces production-only Clerk issuer, removes dangling vercel.app origin, and protects disputed status', () => {
+  const lockdownSql = fs.readFileSync(
+    path.join(process.cwd(), 'supabase/migrations/20261128010000_lockdown_prod_issuer_and_sync.sql'),
+    'utf8'
+  );
+  // Only check executable SQL statements (strip SQL line comments)
+  const sqlCode = lockdownSql.replace(/--.*$/gm, '');
+  assert.ok(sqlCode.includes("claims->>'iss' = 'https://clerk.kronnertec.com.br'"), 'Must require production Clerk issuer');
+  assert.equal(sqlCode.includes('electric-ibex-2341.clerk.accounts.dev'), false, 'Must not allow dev Clerk issuer in prod SQL');
+  assert.equal(sqlCode.includes('kronner.vercel.app'), false, 'Must not allow retired kronner.vercel.app in prod SQL');
+  assert.ok(
+    sqlCode.includes("status not in ('disputed', 'refunded')"),
+    'Untimestamped sync must not overwrite disputed/refunded status'
+  );
+
+  const nextCfg = fs.readFileSync(path.join(process.cwd(), 'next.config.ts'), 'utf8');
+  assert.equal(nextCfg.includes('electric-ibex-2341.clerk.accounts.dev'), false, 'CSP fallback must point to production Clerk');
+  assert.ok(nextCfg.includes('clerkAccountsHost'), 'CSP must allow accounts.kronnertec.com.br');
+});
