@@ -234,3 +234,63 @@ test('toWhatsAppDigits normalizes Brazilian numbers to 55 prefix for wa.me links
   assert.equal(toWhatsAppDigits('3432101234'), '553432101234');
   assert.equal(toWhatsAppDigits(''), '');
 });
+
+test('30-day trial, registered-only client list, and founder platform admin isolation invariants', () => {
+  const sql = fs.readFileSync(
+    path.join(process.cwd(), 'supabase/migrations/20261201000000_trial30_manual_clients_and_founder_admin.sql'),
+    'utf8'
+  );
+  const sqlCode = sql.replace(/--.*$/gm, '');
+
+  // 30-day trial enforced in SQL; no 15-day trial fallback in code
+  assert.ok(sqlCode.includes("now() + interval '30 days'"), 'create_shop must grant 30-day trial');
+  assert.equal(sqlCode.includes("interval '15 days'"), false, 'SQL must not keep 15-day trial');
+
+  // Strict platform admin authorization (verified kronner.tec@gmail.com + current_user_id prod Clerk check)
+  assert.ok(sqlCode.includes("= 'kronner.tec@gmail.com'"), 'Founder admin must lock exact email');
+  assert.ok(sqlCode.includes("auth.jwt()->>'email_verified'"), 'Founder admin must verify email_verified');
+  assert.ok(sqlCode.includes('not kroner_private.is_platform_admin()'), 'kroner_billing_context must exempt founder');
+  assert.ok(
+    sqlCode.includes('revoke all on function public.kroner_platform_admin(text, jsonb) from public, anon'),
+    'kroner_platform_admin must revoke public/anon'
+  );
+  assert.ok(
+    sqlCode.includes('alter table kroner_private.link_metrics enable row level security'),
+    'link_metrics must enable RLS'
+  );
+  assert.ok(
+    sqlCode.includes('revoke all on kroner_private.link_metrics from public, anon, authenticated'),
+    'link_metrics must revoke direct client access'
+  );
+
+  // Employee workspace preserves user_id stripping while exposing is_registered boolean
+  assert.ok(
+    sqlCode.includes("(to_jsonb(x) - 'user_id') || jsonb_build_object('is_registered', x.user_id is not null)"),
+    'Employee workspace must omit client user_id UUID while exposing is_registered boolean'
+  );
+
+  // Security definer search_path checks on every function in the new migration
+  const fnDecls = sql.match(/create or replace function[\s\S]*?as \$/gi) || [];
+  assert.ok(fnDecls.length >= 5, 'Expected functions in 30d/admin migration');
+  for (const decl of fnDecls) {
+    if (/security definer/i.test(decl)) {
+      assert.match(decl, /set search_path\s*(=|to)\s*''/i, `Missing search_path='' in: ${decl.slice(0, 80)}`);
+    }
+  }
+  assert.equal(/where[^\n]*\band action\s*=/i.test(sqlCode), false, 'Unqualified action = regression');
+
+  // Client visibility split in ClientsPanel (all + inactive30 = registered only; pending/overdue = all)
+  const clientsPanel = fs.readFileSync(path.join(process.cwd(), 'components/painel/ClientsPanel.tsx'), 'utf8');
+  assert.match(clientsPanel, /registeredClients\s*\.filter\(matchClient\)/, 'All tab must filter registered clients only');
+  assert.ok(clientsPanel.includes('for (const client of registeredClients)'), 'Inactive30 tab must exclude manual clients');
+
+  // Manual booking autocomplete & payload.client preservation in app/painel/page.tsx
+  const painel = fs.readFileSync(path.join(process.cwd(), 'app/painel/page.tsx'), 'utf8');
+  assert.equal(painel.includes("payload.client=''"), false, 'manual_book must preserve imported registered client id');
+  assert.ok(painel.includes('<PlatformAdminDashboard'), 'painel must render founder admin dashboard');
+
+  // Copy updated from 15 dias -> 30 dias across Subscription and landings
+  const subComp = fs.readFileSync(path.join(process.cwd(), 'components/Subscription.tsx'), 'utf8');
+  assert.ok(subComp.includes('30 dias'), 'Subscription must advertise 30-day trial');
+  assert.equal(subComp.includes('15 dias'), false, 'Subscription must not mention 15-day trial');
+});

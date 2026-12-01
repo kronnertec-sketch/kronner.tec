@@ -255,7 +255,7 @@ export function EmployeesPanel({ identity, call, onTeamChanged }: EmployeesPanel
           </div>
           <p className="kr-pricing-note">
             Cada cadeira adicional (funcionário ou sócio) acrescenta{' '}
-            <strong>R$ 35,90/mês</strong> ao plano base (R$ 99,90/mês) quando os 15 dias grátis
+            <strong>R$ 35,90/mês</strong> ao plano base (R$ 99,90/mês) quando os 30 dias grátis
             terminarem e a assinatura for ativada.
           </p>
 

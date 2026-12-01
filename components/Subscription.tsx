@@ -54,7 +54,7 @@ export default function Subscription(){
        setActive(['active','trialing'].includes(result.status));
        const names:Record<string,string>={
          active:'Ativa',
-         trialing:'Em período gratuito de 15 dias',
+         trialing:'Em período gratuito de 30 dias',
          sem_assinatura:'Sem assinatura',
          past_due:'Pagamento pendente',
          paused:'Pausada',
@@ -78,7 +78,7 @@ export default function Subscription(){
  return (
    <section className="card">
      <h2>Assinatura Kronner</h2>
-     <p>Plano Principal de R$ 99,90/mês com 1 cadeira. 15 dias de teste grátis sem cartão. Cada cadeira adicional (funcionário ou sócio) acrescenta R$ 35,90/mês — todas as cadeiras adicionadas durante o teste entram automaticamente na cobrança ao ativar a assinatura.</p>
+     <p>Plano Principal de R$ 99,90/mês com 1 cadeira. 30 dias de teste grátis sem cartão. Cada cadeira adicional (funcionário ou sócio) acrescenta R$ 35,90/mês — todas as cadeiras adicionadas durante o teste entram automaticamente na cobrança ao ativar a assinatura.</p>
      {isTestAccount ? (
        <div className="notice success-notice" style={{margin:'12px 0'}}>
          <strong>Modo de Testes Ativo</strong>

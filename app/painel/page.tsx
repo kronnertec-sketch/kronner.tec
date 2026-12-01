@@ -10,6 +10,7 @@ import {ReportsPanel} from '@/components/painel/ReportsPanel';
 import {EmployeesPanel} from '@/components/painel/EmployeesPanel';
 import {SettingsHub} from '@/components/painel/SettingsHub';
 import {InstallPushCard} from '@/components/painel/InstallPushCard';
+import {PlatformAdminDashboard} from '@/components/painel/PlatformAdminDashboard';
 import {WhatsappShortcutCard,WhatsappShortcutPrompt} from '@/components/painel/WhatsappShortcutCard';
 import {registerKronnerServiceWorker} from '@/lib/push-client';
 import {ROLE_LABELS,type IdentityInfo,type ShopConfig,type ChargeRow} from '@/components/painel/types';
@@ -94,6 +95,7 @@ export default function Dashboard(){
   const [dashScope,setDashScope]=useState<string>('all');
   const [settingsDirty,setSettingsDirty]=useState(false);
   const [onboarding,setOnboarding]=useState(false);
+  const [platformAdmin,setPlatformAdmin]=useState<{email:string}|null>(null);
   const call=useApi();
   const {isLoaded,isSignedIn}=useAuth();
   const {session,isLoaded:sessionLoaded}=useSession();
@@ -193,6 +195,13 @@ export default function Dashboard(){
         setDashScope(membership.id||'all');
       }
       const d=await call('workspace');
+      if(d.admin===true){
+        setPlatformAdmin({email:String(d.email||'kronner.tec@gmail.com')});
+        setOnboarding(false);
+        S(null);
+        return;
+      }
+      setPlatformAdmin(null);
       if(d.onboarding){setOnboarding(true);return;}
       setOnboarding(false);
       S(d);
@@ -351,8 +360,9 @@ export default function Dashboard(){
     });
   });
 
-  data?.clients.forEach(c=>{
-    const last=data.appointments.filter(a=>a.client===c.id&&a.status==='done').sort((a,b)=>b.starts.localeCompare(a.starts))[0];
+  const registeredClients=data?data.clients.filter(c=>(c as Row).is_registered??Boolean(c.user_id)):[];
+  registeredClients.forEach(c=>{
+    const last=data?.appointments.filter(a=>a.client===c.id&&a.status==='done').sort((a,b)=>b.starts.localeCompare(a.starts))[0];
     const diffDays=last?Math.floor((Date.now()-Date.parse(last.starts))/86400000):0;
     if(last&&diffDays>(cfg.returnDays||30)){
       const first=(c.name||'').trim().split(/\s+/)[0]||'parceiro';
@@ -548,7 +558,7 @@ export default function Dashboard(){
         case 'move': {
           const payload:Row={...booking};
           if(modal.type==='booking'){
-            payload.client='';
+            payload.client=String(booking.client||'');
             payload.name=String(booking.name||'').trim();
             payload.phone=phone(String(booking.phone||''));
           }
@@ -566,10 +576,24 @@ export default function Dashboard(){
       await navigator.clipboard.writeText(text);
       Toast('Copiado!');
       setTimeout(()=>Toast(''),3000);
+      if(data?.shop?.slug && text.includes(data.shop.slug)){
+        void call('share_ping').catch(()=>{});
+      }
     }catch{
       E('Não foi possível copiar. Selecione o link e copie manualmente.');
     }
   }
+
+  const handleSignOut=async()=>{
+    try{
+      sessionStorage.removeItem('kroner:convite');
+      for(const k of Object.keys(sessionStorage)){
+        if(k.startsWith('booking:'))sessionStorage.removeItem(k);
+      }
+    }catch{}
+    await signOut();
+    location.assign('/entrar');
+  };
 
   if(loading)return (
     <>
@@ -578,6 +602,16 @@ export default function Dashboard(){
     </>
   );
   const currentEmail=user?.primaryEmailAddress?.emailAddress||'';
+  if(platformAdmin)return (
+    <>
+      <KronnerEntrance loading={false} onComplete={handleEntranceDone} hasError={!!error}/>
+      <PlatformAdminDashboard
+        email={platformAdmin.email}
+        call={call}
+        onSignOut={handleSignOut}
+      />
+    </>
+  );
   if(onboarding)return (
     <>
       <KronnerEntrance loading={false} onComplete={handleEntranceDone} hasError={!!error}/>
@@ -647,17 +681,6 @@ export default function Dashboard(){
     }
     T(id);
     MENU(false);
-  };
-
-  const handleSignOut=async()=>{
-    try{
-      sessionStorage.removeItem('kroner:convite');
-      for(const k of Object.keys(sessionStorage)){
-        if(k.startsWith('booking:'))sessionStorage.removeItem(k);
-      }
-    }catch{}
-    await signOut();
-    location.assign('/entrar');
   };
 
   const topPillTabs=visibleTabs.filter(([id])=>['overview','agenda','clients','finance','reports'].includes(id));
@@ -944,7 +967,7 @@ export default function Dashboard(){
                       <span>Hoje na agenda</span>
                       <strong>{dashAppointments.filter(a=>localDay(a.starts)===today()&&a.status==='booked').length}</strong>
                     </div>
-                    <span className="kr-tag neutral">{data.clients.length} clientes</span>
+                    <span className="kr-tag neutral">{registeredClients.length} clientes</span>
                   </div>
                   {(isManager||identity.can_share_link)&&(
                     <>
@@ -1021,6 +1044,7 @@ export default function Dashboard(){
                 url={shareUrl}
                 shortcutDone={whatsappShortcutDone}
                 onMarkShortcutDone={markWhatsappShortcutDone}
+                onShared={()=>{void call('share_ping').catch(()=>{});}}
               />
               {isTeam&&isManager&&(
                 <section className="card kr-list-card">
@@ -1935,28 +1959,76 @@ export default function Dashboard(){
                       </select>
                     </label>
                   )}
-                  {modal.type==='booking'?(
-                    <div className="form-grid">
-                      <label>Nome do cliente *
-                        <input
-                          required
-                          minLength={2}
-                          placeholder="Ex.: Pedro Silva"
-                          value={booking.name||''}
-                          onChange={e=>BO({...booking,name:e.target.value})}
-                        />
-                      </label>
-                      <label>Telefone com DDD *
-                        <input
-                          required
-                          type="tel"
-                          placeholder="(34) 99999-0000"
-                          value={booking.phone||''}
-                          onChange={e=>BO({...booking,phone:e.target.value})}
-                        />
-                      </label>
-                    </div>
-                  ):(
+                  {modal.type==='booking'?(()=>{
+                    const nameQuery=String(booking.name||'').trim().toLocaleLowerCase('pt-BR');
+                    const phoneQuery=String(booking.phone||'').replace(/\D/g,'');
+                    const matches=!booking.client&&registeredClients.length>0&&(nameQuery.length>0||phoneQuery.length>=3)
+                      ? registeredClients.filter(c=>
+                          (nameQuery&&c.name.toLocaleLowerCase('pt-BR').includes(nameQuery))||
+                          (phoneQuery.length>=3&&String(c.phone||'').replace(/\D/g,'').includes(phoneQuery))
+                        ).slice(0,6)
+                      : !booking.client&&registeredClients.length>0&&!nameQuery&&!phoneQuery
+                        ? registeredClients.slice(0,5)
+                        : [];
+                    return (
+                      <div>
+                        <div className="form-grid">
+                          <label>Nome do cliente *
+                            <input
+                              required
+                              minLength={2}
+                              placeholder="Digite para buscar cadastrado ou novo nome..."
+                              value={booking.name||''}
+                              onChange={e=>{
+                                const nextName=e.target.value;
+                                BO({...booking,client:'',name:nextName});
+                              }}
+                            />
+                          </label>
+                          <label>Telefone com DDD *
+                            <input
+                              required
+                              type="tel"
+                              placeholder="(34) 99999-0000"
+                              value={booking.phone||''}
+                              onChange={e=>BO({...booking,client:'',phone:e.target.value})}
+                            />
+                          </label>
+                        </div>
+                        {booking.client?(
+                          <div className="notice success-notice" style={{margin:'8px 0 12px',display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}>
+                            <span>Cliente cadastrado selecionado: <strong>{booking.name}</strong></span>
+                            <button type="button" className="btn small" onClick={()=>BO({...booking,client:'',name:'',phone:''})}>
+                              Trocar / Digitar avulso
+                            </button>
+                          </div>
+                        ):matches.length>0?(
+                          <div className="kr-autocomplete-box" role="listbox" aria-label="Clientes cadastrados encontrados">
+                            <small className="kr-autocomplete-head">
+                              {nameQuery||phoneQuery?'Clientes já cadastrados com e-mail encontrados (clique para importar):':'Clientes já cadastrados com e-mail (clique para importar ou continue digitando um avulso):'}
+                            </small>
+                            <div className="kr-autocomplete-list">
+                              {matches.map(c=>(
+                                <button
+                                  type="button"
+                                  key={c.id}
+                                  className="kr-autocomplete-item"
+                                  onClick={()=>BO({...booking,client:c.id,name:c.name,phone:c.phone})}
+                                >
+                                  <span><strong>{c.name}</strong> · {c.phone}</span>
+                                  <span className="kr-tag emerald">Importar</span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ):(
+                          <small style={{display:'block',marginBottom:10}}>
+                            Cliente avulso sem conta pelo link: não entrará na lista geral de clientes (aparecerá só em Pendentes/Atrasados caso fique em aberto).
+                          </small>
+                        )}
+                      </div>
+                    );
+                  })():(
                     <p>Cliente: <strong>{client(booking.client)}</strong></p>
                   )}
                   <h3>Serviços</h3>

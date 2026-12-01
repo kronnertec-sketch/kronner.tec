@@ -144,7 +144,7 @@ export function DesktopLanding() {
               Entrar
             </Link>
             <Link href="/entrar?mode=signup" className="kl2-btn kl2-btn-primary">
-              Começar 15 dias grátis <ArrowRight size={14} className="kl2-btn-arrow" />
+              Começar 30 dias grátis <ArrowRight size={14} className="kl2-btn-arrow" />
             </Link>
           </div>
         </div>
@@ -161,11 +161,11 @@ export function DesktopLanding() {
                 </h1>
                 <p className="kl2-hero-sub kl2-enter kl2-d2">
                   Agenda por cadeira, link para o cliente agendar sozinho e financeiro com comissões
-                  em um painel feito para o dia a dia da barbearia. 15 dias grátis sem cartão.
+                  em um painel feito para o dia a dia da barbearia. 30 dias grátis sem cartão.
                 </p>
                 <div className="kl2-hero-actions kl2-enter kl2-d3">
                   <Link href="/entrar?mode=signup" className="kl2-btn kl2-btn-primary kl2-btn-cta kl2-btn-lg">
-                    Começar 15 dias grátis <ArrowRight size={16} className="kl2-btn-arrow" />
+                    Começar 30 dias grátis <ArrowRight size={16} className="kl2-btn-arrow" />
                   </Link>
                   <a href="#sistema" className="kl2-btn kl2-btn-outline kl2-btn-lg">
                     Testar o sistema abaixo
@@ -253,7 +253,7 @@ export function DesktopLanding() {
             <div className="kl2-showcase-cta kl2-stagger" style={{ transitionDelay: '260ms' }}>
               <div>
                 <strong>Curtiu o painel por dentro?</strong>
-                <span>Teste na sua barbearia por 15 dias sem cadastrar cartão.</span>
+                <span>Teste na sua barbearia por 30 dias sem cadastrar cartão.</span>
               </div>
               <Link href="/entrar?mode=signup" className="kl2-btn kl2-btn-primary kl2-btn-cta">
                 Criar minha conta grátis <ArrowRight size={15} className="kl2-btn-arrow" />
@@ -289,7 +289,7 @@ export function DesktopLanding() {
               </p>
               <div className="kl2-statement-actions">
                 <Link href="/entrar?mode=signup" className="kl2-btn kl2-btn-light kl2-btn-lg">
-                  Começar 15 dias grátis <ArrowRight size={16} className="kl2-btn-arrow" />
+                  Começar 30 dias grátis <ArrowRight size={16} className="kl2-btn-arrow" />
                 </Link>
                 <span className="kl2-statement-note">Sem cartão · Liberação imediata</span>
               </div>
@@ -360,7 +360,7 @@ export function DesktopLanding() {
 
               <div className="kl2-price-actions">
                 <Link href="/entrar?mode=signup" className="kl2-btn kl2-btn-primary kl2-btn-cta kl2-btn-block">
-                  Começar 15 dias grátis <ArrowRight size={16} className="kl2-btn-arrow" />
+                  Começar 30 dias grátis <ArrowRight size={16} className="kl2-btn-arrow" />
                 </Link>
                 <p className="kl2-price-signin">
                   Sem cartão de crédito · Já tem conta?{' '}

@@ -161,13 +161,13 @@ export function MobileLanding() {
             Sua barbearia no ritmo certo.
           </h1>
           <p className="kl2-mob-sub kl2-enter kl2-d3">
-            Agenda por cadeira, link para o cliente agendar sozinho e financeiro com comissões. 15
+            Agenda por cadeira, link para o cliente agendar sozinho e financeiro com comissões. 30
             dias grátis sem cartão.
           </p>
 
           <div ref={heroCtaRef} className="kl2-mob-hero-actions kl2-enter kl2-d3">
             <Link href="/entrar?mode=signup" className="kl2-btn kl2-btn-primary kl2-btn-cta kl2-btn-block">
-              Começar 15 dias grátis <ArrowRight size={16} className="kl2-btn-arrow" />
+              Começar 30 dias grátis <ArrowRight size={16} className="kl2-btn-arrow" />
             </Link>
             <p className="kl2-cta-reassurance is-mobile">
               <span><Check size={12} /> Sem cartão</span>
@@ -255,7 +255,7 @@ export function MobileLanding() {
           </p>
           <div className="kl2-mob-statement-cta">
             <Link href="/entrar?mode=signup" className="kl2-btn kl2-btn-light kl2-btn-block">
-              Começar 15 dias grátis <ArrowRight size={16} className="kl2-btn-arrow" />
+              Começar 30 dias grátis <ArrowRight size={16} className="kl2-btn-arrow" />
             </Link>
           </div>
         </section>
@@ -285,11 +285,11 @@ export function MobileLanding() {
               <li><Check size={15} /> Agenda por cadeira e intervalo automático</li>
               <li><Check size={15} /> Link público fixo na bio</li>
               <li><Check size={15} /> Financeiro de serviços, comissões e mensalistas</li>
-              <li><Check size={15} /> Feriados pelo CEP · 15 dias grátis sem cartão</li>
+              <li><Check size={15} /> Feriados pelo CEP · 30 dias grátis sem cartão</li>
             </ul>
 
             <Link href="/entrar?mode=signup" className="kl2-btn kl2-btn-primary kl2-btn-cta kl2-btn-block">
-              Começar 15 dias grátis <ArrowRight size={16} className="kl2-btn-arrow" />
+              Começar 30 dias grátis <ArrowRight size={16} className="kl2-btn-arrow" />
             </Link>
             <p className="kl2-price-signin">
               Já tem conta? <Link href="/entrar">Entrar no painel</Link>
@@ -316,7 +316,7 @@ export function MobileLanding() {
       {/* STICKY THUMB CONVERSION BAR */}
       <div className={`kl2-mob-sticky ${showStickyCta ? 'is-visible' : ''}`}>
         <div>
-          <strong><i className="kl2-live-dot kl2-sticky-dot" />15 dias grátis</strong>
+          <strong><i className="kl2-live-dot kl2-sticky-dot" />30 dias grátis</strong>
           <small>Sem cartão · Pronto em 2 min</small>
         </div>
         <Link href="/entrar?mode=signup" className="kl2-btn kl2-btn-primary kl2-btn-sm">

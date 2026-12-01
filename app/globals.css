@@ -9873,3 +9873,63 @@ textarea {
   background: var(--line-strong);
   color: var(--ink);
 }
+
+/* Autocomplete box for importing registered clients in manual booking */
+.kr-autocomplete-box {
+  margin: 8px 0 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.kr-autocomplete-head {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.kr-autocomplete-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.kr-autocomplete-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--card, #ffffff);
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.kr-autocomplete-item:hover {
+  border-color: var(--accent, #0d6e52);
+  background: rgba(13, 110, 82, 0.05);
+}
+
+.print-only-block {
+  display: none;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-only-block {
+    display: block !important;
+  }
+  .kr-admin-shell .kr-table-wrap {
+    overflow: visible !important;
+  }
+}

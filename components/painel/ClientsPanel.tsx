@@ -88,6 +88,11 @@ export function ClientsPanel({
   const shopLabel = (shopName || '').trim() || 'nossa barbearia';
   const returnThresholdDays = Math.max(1, Number(cfg.returnDays || 30));
   const nowDay = today(cfg.timezone);
+  const isRegisteredClient = (c: ClientRow) => c.is_registered ?? Boolean(c.user_id);
+  const registeredClients = useMemo(
+    () => clients.filter(isRegisteredClient),
+    [clients]
+  );
 
   const profMap = useMemo(
     () => new Map(professionals.map(p => [p.id, p.name])),
@@ -209,7 +214,7 @@ export function ClientsPanel({
     return { pendingRows: pending, overdueRows: overdue };
   }, [canSeeFinance, clients, charges, paidByCharge, aptMap, nowDay, cfg.grace, profMap, membershipByClient]);
 
-  // D) Clients with > 30 days without a completed cut across the whole barbershop
+  // D) Clients with > 30 days without a completed cut across the whole barbershop (registered clients only)
   const inactive30Rows = useMemo(() => {
     const list: Array<{
       client: ClientRow;
@@ -219,7 +224,7 @@ export function ClientsPanel({
       lastProfessional: string;
     }> = [];
 
-    for (const client of clients) {
+    for (const client of registeredClients) {
       const last = lastDoneByClient.get(client.id);
       if (!last) continue;
       const diff = daysBetween(last.day, nowDay);
@@ -235,7 +240,7 @@ export function ClientsPanel({
     }
     list.sort((a, b) => b.daysAway - a.daysAway);
     return list;
-  }, [clients, lastDoneByClient, nowDay, returnThresholdDays]);
+  }, [registeredClients, lastDoneByClient, nowDay, returnThresholdDays]);
 
   const q = query.trim().toLowerCase();
   const matchClient = (c: ClientRow) =>
@@ -243,11 +248,11 @@ export function ClientsPanel({
 
   const filteredAll = useMemo(
     () =>
-      clients
+      registeredClients
         .filter(matchClient)
         .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [clients, q]
+    [registeredClients, q]
   );
 
   const filteredPending = pendingRows.filter(r => matchClient(r.client));
@@ -260,8 +265,8 @@ export function ClientsPanel({
         <div>
           <h2>Base de clientes da barbearia</h2>
           <p className="kr-sub">
-            Todos os clientes pertencem à barbearia e podem ser atendidos por qualquer profissional.
-            Apenas mensalistas mantêm vínculo de responsabilidade.
+            A lista geral reúne clientes com cadastro próprio pelo link (evitando duplicidades).
+            Clientes avulsos digitados no agendamento manual aparecem apenas em Pendentes e Atrasados se houver valor em aberto.
           </p>
         </div>
         <button type="button" className="btn primary" onClick={onNewClient}>
@@ -278,7 +283,7 @@ export function ClientsPanel({
           onClick={() => setView('all')}
         >
           <Users size={15} /> Todos os clientes
-          <span className="kr-badge">{clients.length}</span>
+          <span className="kr-badge">{registeredClients.length}</span>
         </button>
 
         {canSeeFinance && (
@@ -370,7 +375,7 @@ export function ClientsPanel({
                         </td>
                         <td>
                           <div className="kr-tags">
-                            {client.user_id && <span className="kr-tag neutral">Conta ativa</span>}
+                            {isRegisteredClient(client) && <span className="kr-tag neutral">Conta ativa</span>}
                             {mem && (
                               <span className="kr-tag emerald">
                                 Mensalista{memProf ? ` · ${memProf}` : ''}

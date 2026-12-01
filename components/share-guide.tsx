@@ -7,12 +7,14 @@ type ShareGuideProps = {
   url: string;
   shortcutDone?: boolean;
   onMarkShortcutDone?: () => void;
+  onShared?: () => void;
 };
 
 export default function ShareGuide({
   url,
   shortcutDone = false,
   onMarkShortcutDone,
+  onShared,
 }: ShareGuideProps) {
   const [model, M] = useState('');
   const [status, S] = useState('');
@@ -22,6 +24,7 @@ export default function ShareGuide({
     try {
       await navigator.clipboard.writeText(value);
       S('Copiado! Agora cole no seu celular.');
+      onShared?.();
     } catch {
       S('Não foi possível copiar automaticamente. Selecione o texto abaixo e copie.');
     }

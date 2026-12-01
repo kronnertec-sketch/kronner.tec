@@ -95,6 +95,7 @@ export type ClientRow = {
   name: string;
   phone: string;
   user_id?: string | null;
+  is_registered?: boolean;
   created_at?: string;
 };
 

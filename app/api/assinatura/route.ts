@@ -352,13 +352,13 @@ export async function POST(request: Request) {
       }
     }
 
-    // Include any extra chairs added during the 15-day trial automatically in the Stripe Checkout
+    // Include any extra chairs added during the 30-day trial automatically in the Stripe Checkout
     const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [{ price: basePrice, quantity: 1 }];
     if (extraChairsInShop > 0) {
       lineItems.push({ price: seatPrice, quantity: extraChairsInShop });
     }
 
-    // [AUDIT 10] Prevent double-trial stacking (local DB trial + fresh 15d Stripe trial) and phone reuse
+    // [AUDIT 10] Prevent double-trial stacking (local DB trial + fresh Stripe trial) and phone reuse
     const stripeHasHistory = history.data.some(s => s.items.data.some(i => i.price.id === basePrice));
     const localTrialEndUnix =
       localSubStatus === 'trialing' && localTrialEnd

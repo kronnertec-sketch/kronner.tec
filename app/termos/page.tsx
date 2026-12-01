@@ -58,7 +58,7 @@ export default function TermosPage() {
 
       <h2>5. Assinatura, teste gratuito e cancelamento</h2>
       <p>
-        O Plano Principal inclui 1 cadeira pelo valor de R$ 99,90/mês, com 15 dias gratuitos sem
+        O Plano Principal inclui 1 cadeira pelo valor de R$ 99,90/mês, com 30 dias gratuitos sem
         exigência de cartão no início. Cadeiras adicionais custam R$ 35,90/mês com cobrança
         proporcional (pró-rata). Regras completas de cancelamento e reembolso estão na{' '}
         <Link href="/reembolso">Política de Reembolso</Link>.

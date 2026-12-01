@@ -4,7 +4,7 @@ import { LegalShell } from '@/components/LegalShell';
 export const metadata: Metadata = {
   title: 'Política de Reembolso e Cancelamento · Kronner',
   description:
-    'Regras transparentes sobre período gratuito de 15 dias, direito de arrependimento (7 dias — CDC) e cancelamento da assinatura Kronner.',
+    'Regras transparentes sobre período gratuito de 30 dias, direito de arrependimento (7 dias — CDC) e cancelamento da assinatura Kronner.',
 };
 
 export default function ReembolsoPage() {
@@ -15,9 +15,9 @@ export default function ReembolsoPage() {
       updatedAt="23 de novembro de 2026"
       current="reembolso"
     >
-      <h2>1. Teste gratuito de 15 dias (sem cartão)</h2>
+      <h2>1. Teste gratuito de 30 dias (sem cartão)</h2>
       <p>
-        Toda nova barbearia conta com <strong>15 dias gratuitos</strong> para avaliar o sistema sem
+        Toda nova barbearia conta com <strong>30 dias gratuitos</strong> para avaliar o sistema sem
         necessidade de cadastrar cartão de crédito inicialmente. Caso decida não contratar após o
         período de teste, nenhuma cobrança será realizada.
       </p>

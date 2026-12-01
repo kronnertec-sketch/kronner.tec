@@ -11,7 +11,7 @@ export default function RegisteredClients({data, day}:{data:Workspace; day:strin
   const threshold=new Date(day+'T12:00:00Z');
   threshold.setUTCDate(threshold.getUTCDate()-30);
   const cutoff=threshold.toISOString().slice(0,10);
-  const rows=data.clients.filter(client=>client.user_id && client.name.toLocaleLowerCase('pt-BR').includes(name.trim().toLocaleLowerCase('pt-BR'))).map(client=>{
+  const rows=data.clients.filter(client=>(client.is_registered??Boolean(client.user_id)) && client.name.toLocaleLowerCase('pt-BR').includes(name.trim().toLocaleLowerCase('pt-BR'))).map(client=>{
     const done=data.appointments.filter(a=>a.client===client.id && a.status==='done').sort((a,b)=>b.starts.localeCompare(a.starts));
     const last=done.length?new Intl.DateTimeFormat('en-CA',{timeZone:data.shop.cfg.timezone||'America/Sao_Paulo'}).format(new Date(done[0].starts)):null;
     const debts=data.charges.filter(c=>c.client===client.id && c.direction==='in').map(c=>({
