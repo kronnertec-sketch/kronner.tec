@@ -9922,6 +9922,88 @@ textarea {
   display: none;
 }
 
+.kr-admin-shell .kr-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.kr-admin-canvas {
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 20px 20px 64px;
+}
+
+.kr-admin-badge {
+  margin-left: 8px;
+}
+
+.kr-admin-period {
+  width: auto !important;
+  min-width: 96px;
+  margin: 0 !important;
+  padding: 6px 10px !important;
+  font-size: 13px !important;
+}
+
+.kr-admin-mobile-tabs {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .kr-admin-topnav {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px !important;
+  }
+  .kr-admin-actions {
+    width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .kr-admin-mobile-tabs {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 8px 2px 2px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .kr-admin-mobile-tabs .kr-pill-tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .kr-admin-canvas {
+    padding: 10px 2px 72px;
+  }
+  .kr-admin-shell .kr-page-head h1 {
+    font-size: 1.4rem;
+  }
+  .kr-admin-shell .kr-module-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .kr-admin-shell .kr-view-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .kr-admin-shell .kr-view-tabs .kr-pill-tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 520px) {
+  .kr-admin-badge {
+    display: none !important;
+  }
+  .kr-admin-btn-label {
+    display: none;
+  }
+}
+
 @media print {
   .no-print {
     display: none !important;

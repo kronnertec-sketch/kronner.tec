@@ -125,7 +125,10 @@ export default function Dashboard(){
     [slots,SL]=useState<Row[]>([]),
     [storedNotices,setStoredNotices]=useState<Row[]>([]),
     [releasedBuffers,setReleasedBuffers]=useState<Record<string,boolean>>({}),
-    [whatsappShortcutDone,setWhatsappShortcutDone]=useState<boolean>(true);
+    [whatsappShortcutDone,setWhatsappShortcutDone]=useState<boolean>(true),
+    [showAutopilotStep,setShowAutopilotStep]=useState<boolean>(false),
+    [autopilotSubStep,setAutopilotSubStep]=useState<1|2|3>(1),
+    [autopilotHasBusiness,setAutopilotHasBusiness]=useState<boolean|null>(null);
 
   const loadNotifications=useCallback(async()=>{
     try{
@@ -472,7 +475,20 @@ export default function Dashboard(){
     try{
       const normalized=phone(cfg.phone);
       const ok=await mutate('settings',{name,cfg:{...settingsValues(cfg),phone:normalized,setupStep:nextStep},activate},false);
-      if(ok){ST(nextStep);if(activate)T('overview');}
+      if(ok){
+        ST(nextStep);
+        if(activate){
+          if(!whatsappShortcutDone&&nextStep===6){
+            setAutopilotSubStep(1);
+            setAutopilotHasBusiness(null);
+            setShowAutopilotStep(true);
+            T('settings');
+          }else{
+            setShowAutopilotStep(false);
+            T('overview');
+          }
+        }
+      }
       return ok;
     }catch(e){
       E((e as Error).message);
@@ -1401,29 +1417,72 @@ export default function Dashboard(){
           {tab==='monthly'&&(
             <>
               <div className="toolbar">
-                <p>Débitos anteriores não bloqueiam novos atendimentos.</p>
+                <p>Escolha se o mensalista paga antes (pré-pago) ou após os cortes do mês, e valide o pagamento direto por aqui ou na aba Clientes.</p>
                 <button className="btn primary" onClick={()=>M({type:'membership'})}>Cadastrar mensalista</button>
               </div>
-              {data.memberships.map(m=>(
-                <section className="card" key={m.id}>
-                  <div className="split">
-                    <div>
-                      <h2>{client(m.client)}</h2>
-                      <p>{data.professionals.find(p=>p.id===m.professional)?.name} · {days[m.weekday]} · {m.at_time.slice(0,5)} · {money(m.price)}/mês</p>
-                      <small>Vencimento: {m.due_day?'dia '+m.due_day:'último atendimento previsto do mês'}</small>
+              {data.memberships.map(m=>{
+                const memCharges=data.charges.filter(c=>c.membership===m.id).sort((a,b)=>String(b.due||'').localeCompare(String(a.due||'')));
+                return (
+                  <section className="card" key={m.id}>
+                    <div className="split">
+                      <div>
+                        <h2>{client(m.client)}</h2>
+                        <p>{data.professionals.find(p=>p.id===m.professional)?.name} · {days[m.weekday]} · {m.at_time.slice(0,5)} · {money(m.price)}/mês</p>
+                        <div className="kr-tags" style={{margin:'6px 0'}}>
+                          <span className="kr-tag neutral">{m.frequency==='biweekly'?'Quinzenal':'Semanal'}</span>
+                          <span className="kr-tag emerald">{m.billing_timing==='before'?'Cobra antes (pré-pago)':'Cobra após os cortes'}</span>
+                        </div>
+                        <small>Vencimento: {m.due_day?'dia '+m.due_day:(m.billing_timing==='before'?'imediato ao gerar o mês':'último atendimento previsto do mês')}</small>
+                      </div>
+                      <span className="badge">{m.active?'Ativo':'Suspenso'}</span>
                     </div>
-                    <span className="badge">{m.active?'Ativo':'Suspenso'}</span>
-                  </div>
-                  {m.active&&(
-                    <form className="actions" onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);mutate('monthly_generate',{id:m.id,month:String(f.get('month'))+'-01'});}}>
-                      <Field label="Mês a reservar" name="month" type="month" value={today().slice(0,7)}/>
-                      <button className="btn primary" disabled={busy}>Gerar agenda e mensalidade</button>
-                      <button type="button" className="text-btn" onClick={()=>{if(confirm('Suspender e liberar todos os horários futuros deste plano? As dívidas permanecem.'))mutate('monthly_stop',{id:m.id});}}>Suspender plano</button>
-                    </form>
-                  )}
-                </section>
-              ))}
-              {!data.memberships.length&&<div className="card"><Empty title="Horário fixo, todo mês." text="Cadastre o cliente, os serviços incluídos e o valor especial. Gere cada mês com conferência de conflitos."/></div>}
+                    {memCharges.length>0&&(
+                      <div style={{marginTop:12,paddingTop:12,borderTop:'1px solid var(--line)'}}>
+                        <strong style={{fontSize:13,display:'block',marginBottom:8}}>Comprovantes e validação de pagamento</strong>
+                        <div className="kr-service-list">
+                          {memCharges.map(ch=>{
+                            const chPaid=paid(ch.id);
+                            const remaining=ch.amount-chPaid;
+                            const chPayments=data.payments.filter(py=>py.charge===ch.id);
+                            return (
+                              <div className="kr-service-row" key={ch.id}>
+                                <div>
+                                  <strong>{ch.description}</strong>
+                                  <div className="kr-cell-sub">
+                                    {money(ch.amount)} · Venc.: {String(ch.due||'').slice(0,10).split('-').reverse().join('/')}
+                                  </div>
+                                  {chPayments.length>0&&(
+                                    <div className="kr-cell-sub">
+                                      Comprovante: {chPayments.map(py=>`${money(py.amount)} (${String(py.method).toUpperCase()} em ${String(py.paid_on).slice(0,10).split('-').reverse().join('/')})`).join(', ')}
+                                    </div>
+                                  )}
+                                </div>
+                                {remaining<=0?(
+                                  <span className="kr-tag emerald">Pago · Comprovante validado</span>
+                                ):canPay?(
+                                  <button type="button" className="btn primary small" onClick={()=>M({type:'pay',item:ch})}>
+                                    Validar pagamento ({money(remaining)})
+                                  </button>
+                                ):(
+                                  <span className="kr-tag warn">Aguardando ({money(remaining)})</span>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                    {m.active&&(
+                      <form className="actions" style={{marginTop:12}} onSubmit={e=>{e.preventDefault();const f=new FormData(e.currentTarget);mutate('monthly_generate',{id:m.id,month:String(f.get('month'))+'-01'});}}>
+                        <Field label="Mês a reservar" name="month" type="month" value={today().slice(0,7)}/>
+                        <button className="btn primary" disabled={busy}>Gerar agenda e mensalidade</button>
+                        <button type="button" className="text-btn" onClick={()=>{if(confirm('Suspender e liberar todos os horários futuros deste plano? As dívidas permanecem.'))mutate('monthly_stop',{id:m.id});}}>Suspender plano</button>
+                      </form>
+                    )}
+                  </section>
+                );
+              })}
+              {!data.memberships.length&&<div className="card"><Empty title="Horário fixo, todo mês." text="Cadastre o cliente, escolha se cobra antes ou após os cortes e gere cada mês com conferência de conflitos."/></div>}
             </>
           )}
 
@@ -1611,19 +1670,19 @@ export default function Dashboard(){
             />
           )}
 
-          {tab==='settings'&&!data.shop.active&&(
+          {tab==='settings'&&(!data.shop.active||showAutopilotStep)&&(
             <>
               <div className="setup-progress">
-                {['Identificação','Expediente','Serviços','Financeiro','Opcionais','Revisão'].map((x,i)=>(
+                {['Identificação','Expediente','Serviços','Financeiro','Opcionais','Revisão','WhatsApp (Opcional)'].map((x,i)=>(
                   <button key={x} className={step===i?'active':''} disabled={!data.shop.active&&i>step} onClick={()=>ST(i)}>
                     <span>{i+1}</span>{x}
                   </button>
                 ))}
               </div>
               <section className="card settings">
-                <span className="eyebrow">{data.shop.active?'CONFIGURAÇÕES':'PRIMEIRO ACESSO · '+(step+1)+' DE 6'}</span>
-                <h2>{['Sua barbearia começa aqui.','Qual é o seu horário?','O que você oferece?','Dinheiro organizado desde o início.','Ative o que faz sentido.','Confira antes de começar.'][step]}</h2>
-                <p>Campos essenciais precisam ser preenchidos. Produtos e mensalistas podem ficar para depois.</p>
+                <span className="eyebrow">{step===6?'PILOTO AUTOMÁTICO WHATSAPP · OPCIONAL (7 DE 7)':'PRIMEIRO ACESSO · '+(step+1)+' DE 7'}</span>
+                <h2>{['Sua barbearia começa aqui.','Qual é o seu horário?','O que você oferece?','Dinheiro organizado desde o início.','Ative o que faz sentido.','Confira antes de começar.','Ative seu piloto automático no WhatsApp em 2 minutos'][step]}</h2>
+                <p>{step===6?'Este passo é opcional — sua barbearia já está ativa! Você pode concluir agora em poucos toques ou pular e fazer depois.':'Campos essenciais precisam ser preenchidos. Produtos e mensalistas podem ficar para depois.'}</p>
 
                 {step===0&&(
                   <div className="form-grid">
@@ -1754,14 +1813,91 @@ export default function Dashboard(){
                   </>
                 )}
 
+                {step===6&&(()=>{
+                  const autoGreeting=`Olá! Bem-vindo(a) à ${name||data.shop.name}! 💈 Para agendar seu horário na hora sem precisar esperar resposta, toque no link da nossa agenda: ${url}\n\nSe precisar tirar alguma dúvida ou falar outro assunto, é só responder por aqui mesmo! 🤝`;
+                  return (
+                    <div className="review" style={{marginBottom:16}}>
+                      {autopilotSubStep===1&&(
+                        <>
+                          <h3>1 de 3 · Você já utiliza o WhatsApp Business?</h3>
+                          <p style={{fontSize:14,marginBottom:12}}>
+                            O recurso de resposta automática de boas-vindas existe nativamente no aplicativo gratuito <strong>WhatsApp Business</strong>.
+                          </p>
+                          <div className="actions" style={{marginBottom:autopilotHasBusiness===false?14:0}}>
+                            <button type="button" className="btn primary" onClick={()=>{setAutopilotHasBusiness(true);setAutopilotSubStep(2);}}>
+                              OK · Sim, já uso WhatsApp Business
+                            </button>
+                            <button type="button" className="btn" onClick={()=>setAutopilotHasBusiness(false)}>
+                              Não, uso o WhatsApp normal
+                            </button>
+                          </div>
+                          {autopilotHasBusiness===false&&(
+                            <div className="notice" style={{marginTop:12}}>
+                              <strong>Como migrar em 1 minuto (sem perder conversas ou contatos):</strong>
+                              <ol style={{margin:'8px 0 10px 18px',fontSize:13}}>
+                                <li>Instale o app oficial <strong>WhatsApp Business</strong> na loja do seu celular.</li>
+                                <li>Abra e confirme o mesmo número — ele transfere suas conversas e grupos automaticamente.</li>
+                                <li>Depois volte aqui na Kronner e clique em continuar.</li>
+                              </ol>
+                              <div className="actions">
+                                <a className="btn small" href="https://play.google.com/store/apps/details?id=com.whatsapp.w4b" target="_blank" rel="noreferrer">Baixar no Android (Play Store)</a>
+                                <a className="btn small" href="https://apps.apple.com/br/app/whatsapp-business/id1386412985" target="_blank" rel="noreferrer">Baixar no iPhone (App Store)</a>
+                                <button type="button" className="btn primary small" onClick={()=>setAutopilotSubStep(2)}>OK · Já instalei e migrei</button>
+                              </div>
+                            </div>
+                          )}
+                        </>
+                      )}
+                      {autopilotSubStep===2&&(
+                        <>
+                          <h3>2 de 3 · Copie sua mensagem automática com o link</h3>
+                          <p style={{fontSize:14}}>
+                            Na <strong>Mensagem de saudação</strong> do WhatsApp Business, todo cliente novo (ou sem conversa nos últimos 14 dias) recebe seu link automaticamente. Caso ele não queira agendar na hora, ele continua conversando normalmente com você!
+                          </p>
+                          <div className="link-box" style={{margin:'10px 0'}}>{url}</div>
+                          <label style={{marginTop:8}}>Mensagem de saudação pronta
+                            <textarea readOnly rows={4} value={autoGreeting} style={{width:'100%'}}/>
+                          </label>
+                          <div className="actions" style={{marginTop:10}}>
+                            <button type="button" className="btn" onClick={()=>copy(autoGreeting)}><Copy size={14}/> Copiar mensagem pronta</button>
+                            <button type="button" className="btn primary" onClick={()=>setAutopilotSubStep(3)}>OK · Copiei a mensagem</button>
+                          </div>
+                        </>
+                      )}
+                      {autopilotSubStep===3&&(
+                        <>
+                          <h3>3 de 3 · Cole no WhatsApp Business e ative!</h3>
+                          <ol style={{margin:'8px 0 14px 18px',fontSize:14,lineHeight:1.6}}>
+                            <li>Abra o <strong>WhatsApp Business</strong> → toque em <strong>Ferramentas comerciais</strong>.</li>
+                            <li>Toque em <strong>Mensagem de saudação</strong> e ative a chave <strong>Enviar mensagem de saudação</strong>.</li>
+                            <li>Cole a mensagem copiada, mantenha destinatários em <strong>Todos</strong> e toque em <strong>Salvar</strong>.</li>
+                          </ol>
+                          <div className="actions">
+                            <button type="button" className="btn primary" onClick={()=>{markWhatsappShortcutDone();setShowAutopilotStep(false);T('overview');}}>
+                              <CheckCircle2 size={15}/> OK · Piloto automático ativado!
+                            </button>
+                            <button type="button" className="btn" onClick={()=>setAutopilotSubStep(2)}>Voltar e copiar de novo</button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 <div className="setup-footer">
-                  {step>0&&<button className="btn" onClick={()=>ST(step-1)}>Voltar</button>}
-                  <button disabled={busy} className="btn primary" onClick={()=>{
-                    if(step===0&&(!/^\d{5}-?\d{3}$/.test(cfg.cep||'')||!cfg.address?.trim()||!cfg.number?.trim()||!cfg.district?.trim()||(cfg.ibge&&!/^\d{7}$/.test(cfg.ibge)))){E('Confira CEP, logradouro, número, bairro e código IBGE.');return;}
-                    if(step===0&&(!cfg.professional||!cfg.city||cfg.state?.length!==2)){E('Preencha profissional, cidade e UF.');return;}
-                    if(step===2&&!data.services.some(s=>s.active)){E('Cadastre ao menos um serviço ativo.');return;}
-                    saveSettings(step===5,step<5?step+1:step);
-                  }}>{busy?'Salvando…':step===5?(data.shop.active?'Salvar configurações':'Ativar minha barbearia'):'Salvar e continuar'} <ChevronRight size={17}/></button>
+                  {step>0&&step<6&&<button className="btn" onClick={()=>ST(step-1)}>Voltar</button>}
+                  {step===6?(
+                    <button type="button" className="btn" onClick={()=>{setShowAutopilotStep(false);T('overview');}}>
+                      Pular esta etapa e ir ao painel
+                    </button>
+                  ):(
+                    <button disabled={busy} className="btn primary" onClick={()=>{
+                      if(step===0&&(!/^\d{5}-?\d{3}$/.test(cfg.cep||'')||!cfg.address?.trim()||!cfg.number?.trim()||!cfg.district?.trim()||(cfg.ibge&&!/^\d{7}$/.test(cfg.ibge)))){E('Confira CEP, logradouro, número, bairro e código IBGE.');return;}
+                      if(step===0&&(!cfg.professional||!cfg.city||cfg.state?.length!==2)){E('Preencha profissional, cidade e UF.');return;}
+                      if(step===2&&!data.services.some(s=>s.active)){E('Cadastre ao menos um serviço ativo.');return;}
+                      saveSettings(step===5,step===5?6:step+1);
+                    }}>{busy?'Salvando…':step===5?(data.shop.active?'Salvar configurações':'Ativar minha barbearia'):'Salvar e continuar'} <ChevronRight size={17}/></button>
+                  )}
                 </div>
               </section>
             </>
@@ -1941,10 +2077,12 @@ export default function Dashboard(){
                   <Select label="Cadeira responsável" name="professional" options={data.professionals.map(p=>[p.id,p.name])}/>
                   <Select label="Cliente" name="client" options={data.clients.map(c=>[c.id,c.name])}/>
                   <div className="form-grid">
-                    <Select label="Dia fixo semanal" name="weekday" options={days.map((d,i)=>[String(i),d])}/>
+                    <Select label="Frequência dos cortes" name="frequency" options={[['weekly','Semanal (4 cortes/mês)'],['biweekly','Quinzenal (2 a 3 cortes/mês)']]}/>
+                    <Select label="Momento da cobrança" name="billing_timing" options={[['after','Cobrar após os cortes / fim do mês'],['before','Cobrar antes (pré-pago ao fechar o mês)']]}/>
+                    <Select label="Dia fixo" name="weekday" options={days.map((d,i)=>[String(i),d])}/>
                     <Field label="Horário fixo" name="time" type="time"/>
                     <Field label="Mensalidade (R$)" name="price" type="number" min="0" step="0.01"/>
-                    <Field label="Vence no dia (0 = último corte do mês)" name="due_day" type="number" min="0" max="28" value="5"/>
+                    <Field label="Dia de vencimento (0 = automático)" name="due_day" type="number" min="0" max="28" value="0"/>
                   </div>
                   <h3>Serviços incluídos em cada visita</h3>
                   {data.services.filter(s=>s.active).map(s=><label className="checkbox" key={s.id}><input type="checkbox" name="services" value={s.id}/>{s.name}</label>)}

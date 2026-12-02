@@ -293,4 +293,19 @@ test('30-day trial, registered-only client list, and founder platform admin isol
   const subComp = fs.readFileSync(path.join(process.cwd(), 'components/Subscription.tsx'), 'utf8');
   assert.ok(subComp.includes('30 dias'), 'Subscription must advertise 30-day trial');
   assert.equal(subComp.includes('15 dias'), false, 'Subscription must not mention 15-day trial');
+
+  // Membership billing timing, ShareGuide client preview, WhatsApp autopilot step, & mobile admin nav
+  const mSql = fs.readFileSync(
+    path.join(process.cwd(), 'supabase/migrations/20261202000000_membership_billing_timing_and_fixes.sql'),
+    'utf8'
+  );
+  assert.ok(mSql.includes('billing_timing'), 'Membership migration must add billing_timing');
+  assert.ok(mSql.includes('frequency'), 'Membership migration must add frequency');
+  assert.ok(mSql.includes('lower(slug) = lower(trim('), 'Public lookup must normalize slug');
+
+  const shareGuide = fs.readFileSync(path.join(process.cwd(), 'components/share-guide.tsx'), 'utf8');
+  assert.ok(shareGuide.includes('Testar meu link como cliente'), 'ShareGuide must provide client preview link');
+
+  const adminDash = fs.readFileSync(path.join(process.cwd(), 'components/painel/PlatformAdminDashboard.tsx'), 'utf8');
+  assert.ok(adminDash.includes('kr-admin-mobile-tabs'), 'Founder console must include mobile tab navigation');
 });

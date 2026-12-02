@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, ExternalLink } from 'lucide-react';
 
 type ShareGuideProps = {
   url: string;
@@ -81,12 +81,23 @@ export default function ShareGuide({
           <textarea rows={7} readOnly value={message} style={{ width: '100%' }} />
         </label>
         <div className="actions">
-          <button className="btn primary" onClick={() => copy(message)}>
+          <button type="button" className="btn primary" onClick={() => copy(message)}>
             Copiar mensagem com meu link
           </button>
-          <button className="btn" onClick={() => copy(url)}>
+          <button type="button" className="btn" onClick={() => copy(url)}>
             Copiar só o link
           </button>
+          {url && (
+            <a
+              className="btn"
+              href={url}
+              target="_blank"
+              rel="noreferrer"
+              title="Abrir o link em uma nova aba para testar a visão do cliente"
+            >
+              <ExternalLink size={15} /> Testar meu link como cliente
+            </a>
+          )}
         </div>
         <p role="status">{status}</p>
       </section>

@@ -151,6 +151,8 @@ export type MembershipRow = {
   at_time: string;
   price: number;
   due_day: number;
+  billing_timing?: 'before' | 'after';
+  frequency?: 'weekly' | 'biweekly';
   active: boolean;
 };
 

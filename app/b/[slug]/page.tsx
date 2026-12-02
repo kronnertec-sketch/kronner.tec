@@ -39,7 +39,14 @@ function formatBrPhoneDisplay(raw: string | null | undefined): string {
 }
 
 export default function Booking({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = use(params);
+  const { slug: rawSlug } = use(params);
+  const slug = (() => {
+    try {
+      return decodeURIComponent(rawSlug || '').trim().replace(/[.,;:!?)]+$/, '');
+    } catch {
+      return String(rawSlug || '').trim().replace(/[.,;:!?)]+$/, '');
+    }
+  })();
   const [chair, setChair] = useState<string | null>(null);
   const [authTab, setAuthTab] = useState<'signup' | 'signin'>('signup');
   useEffect(() => {
@@ -271,10 +278,31 @@ export default function Booking({ params }: { params: Promise<{ slug: string }> 
       {!shop ? (
         <div className="card booking-loading-card">
           <p>{error || 'Carregando barbearia…'}</p>
-          {error && chair !== 'auto' && (
-            <a className="btn" href={'/b/' + slug}>
-              Ver agenda geral
-            </a>
+          {error && (
+            <div className="actions" style={{ justifyContent: 'center', marginTop: 12 }}>
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() => {
+                  E('');
+                  call('public', { slug, professional: chair || 'auto' })
+                    .then((value) => S(value))
+                    .catch((e) => E(e.message));
+                }}
+              >
+                Tentar novamente
+              </button>
+              {chair !== 'auto' && (
+                <a className="btn" href={'/b/' + slug}>
+                  Ver agenda geral
+                </a>
+              )}
+            </div>
+          )}
+          {error && (
+            <small style={{ display: 'block', marginTop: 10 }}>
+              Se a barbearia acabou de criar a conta, peça ao barbeiro para concluir as configurações iniciais e clicar em <strong>Ativar minha barbearia</strong>.
+            </small>
           )}
         </div>
       ) : (

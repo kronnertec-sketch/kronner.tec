@@ -279,13 +279,13 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
     <div className="kr-shell kr-admin-shell">
       {/* Top Bar */}
       <div className="kr-topnav-sticky no-print">
-        <header className="kr-topnav">
+        <header className="kr-topnav kr-admin-topnav">
           <div className="kr-topnav-left">
             <Link className="kr-topnav-brand" href="/">
               <BrandLogo variant="dark" height={28} />
             </Link>
-            <span className="kr-tag emerald" style={{ marginLeft: 8 }}>
-              <ShieldCheck size={13} style={{ marginRight: 4 }} /> Console do Fundador
+            <span className="kr-tag emerald kr-admin-badge">
+              <ShieldCheck size={13} style={{ marginRight: 4 }} /> Fundador
             </span>
           </div>
 
@@ -320,17 +320,17 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
             </button>
           </nav>
 
-          <div className="kr-topnav-right">
+          <div className="kr-topnav-right kr-admin-actions">
             <select
               aria-label="Período de análise"
               value={windowDays}
               onChange={e => setWindowDays(Number(e.target.value))}
-              style={{ width: 'auto', minWidth: 110, margin: 0, padding: '6px 10px', fontSize: 13 }}
+              className="kr-admin-period"
             >
-              <option value={7}>Últimos 7 dias</option>
-              <option value={30}>Últimos 30 dias</option>
-              <option value={90}>Últimos 90 dias</option>
-              <option value={365}>Últimos 12 meses</option>
+              <option value={7}>7 dias</option>
+              <option value={30}>30 dias</option>
+              <option value={90}>90 dias</option>
+              <option value={365}>12 meses</option>
             </select>
             <button
               type="button"
@@ -338,20 +338,47 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
               disabled={loading}
               onClick={() => void fetchOverview(windowDays)}
               title="Atualizar dados do banco"
+              aria-label="Atualizar dados"
             >
-              <RefreshCw size={14} /> Atualizar
+              <RefreshCw size={14} /> <span className="kr-admin-btn-label">Atualizar</span>
             </button>
-            <button type="button" className="btn primary small" onClick={printReport}>
-              <Printer size={14} /> Imprimir relatório
+            <button
+              type="button"
+              className="btn primary small"
+              onClick={printReport}
+              aria-label="Imprimir relatório"
+            >
+              <Printer size={14} /> <span className="kr-admin-btn-label">Imprimir</span>
             </button>
-            <button type="button" className="btn small" onClick={onSignOut}>
-              <LogOut size={14} /> Sair
+            <button type="button" className="btn small" onClick={onSignOut} aria-label="Sair">
+              <LogOut size={14} /> <span className="kr-admin-btn-label">Sair</span>
             </button>
           </div>
         </header>
+
+        {/* Mobile quick tab switcher (visible <= 960px) */}
+        <nav className="kr-admin-mobile-tabs" aria-label="Abas do console no celular">
+          {(
+            [
+              ['overview', 'Visão geral'],
+              ['shops', 'Barbearias'],
+              ['cohorts', 'Coortes'],
+              ['logs', 'Logs'],
+            ] as Array<[AdminTab, string]>
+          ).map(([id, lbl]) => (
+            <button
+              key={id}
+              type="button"
+              className={`kr-pill-tab ${tab === id ? 'active' : ''}`}
+              onClick={() => setTab(id)}
+            >
+              {lbl}
+            </button>
+          ))}
+        </nav>
       </div>
 
-      <main className="kr-canvas" style={{ maxWidth: 1320, margin: '0 auto', padding: '24px 20px 64px' }}>
+      <main className="kr-canvas kr-admin-canvas">
         <header className="kr-page-head">
           <div>
             <span className="eyebrow">PAINEL EXECUTIVO DA PLATAFORMA · ACESSO RESTRITO</span>

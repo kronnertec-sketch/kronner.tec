@@ -80,6 +80,7 @@ export function ClientsPanel({
 }: ClientsPanelProps) {
   const [view, setView] = useState<ClientView>('all');
   const [query, setQuery] = useState('');
+  const [selectedClient, setSelectedClient] = useState<ClientRow | null>(null);
 
   const isManager = identity.role === 'owner' || identity.role === 'partner';
   const canSeeFinance = isManager || identity.finance;
@@ -384,16 +385,27 @@ export function ClientsPanel({
                           </div>
                         </td>
                         <td className="num">
-                          {digits && (
-                            <a
-                              className="btn small"
-                              href={`https://wa.me/${digits}`}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              <MessageCircle size={14} /> WhatsApp
-                            </a>
-                          )}
+                          <div className="kr-actions-row" style={{ justifyContent: 'flex-end' }}>
+                            {(mem || canSeeFinance) && (
+                              <button
+                                type="button"
+                                className="btn small"
+                                onClick={() => setSelectedClient(client)}
+                              >
+                                {mem ? 'Plano / Recibo' : 'Detalhes'}
+                              </button>
+                            )}
+                            {digits && (
+                              <a
+                                className="btn small"
+                                href={`https://wa.me/${digits}`}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                <MessageCircle size={14} /> WhatsApp
+                              </a>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -621,6 +633,103 @@ export function ClientsPanel({
           )}
         </div>
       )}
+      {selectedClient && (() => {
+        const mem = membershipByClient.get(selectedClient.id);
+        const memProf = mem ? profMap.get(mem.professional) : null;
+        const memCharges = charges
+          .filter(c => c.client === selectedClient.id && (c.membership || c.category === 'monthly'))
+          .sort((a, b) => (b.due || '').localeCompare(a.due || ''));
+        return (
+          <div className="overlay" onClick={() => setSelectedClient(null)}>
+            <section className="modal" role="dialog" aria-modal="true" aria-label="Detalhes do cliente" onClick={e => e.stopPropagation()}>
+              <div className="split">
+                <div>
+                  <h2>{selectedClient.name}</h2>
+                  <p className="kr-sub" style={{ margin: 0 }}>{selectedClient.phone}</p>
+                </div>
+                <button type="button" className="close" aria-label="Fechar" onClick={() => setSelectedClient(null)}>×</button>
+              </div>
+
+              {mem ? (
+                <div className="review" style={{ marginTop: 14 }}>
+                  <div className="split" style={{ marginBottom: 6 }}>
+                    <strong>Plano Mensalista Ativo</strong>
+                    <span className="kr-tag emerald">
+                      {mem.billing_timing === 'before' ? 'Cobra antes (pré-pago)' : 'Cobra após os cortes'}
+                    </span>
+                  </div>
+                  <p style={{ margin: '4px 0', fontSize: 13 }}>
+                    Profissional: <strong>{memProf || 'Barbearia'}</strong> ·{' '}
+                    {mem.frequency === 'biweekly' ? 'Quinzenal' : 'Semanal'} ·{' '}
+                    <strong>{money(mem.price)}/mês</strong>
+                  </p>
+                  <small>
+                    {mem.billing_timing === 'before'
+                      ? 'Cobrança antecipada: valide o pagamento quando o cliente fechar o mês.'
+                      : 'Cobrança pós-cortes: fechamento após os atendimentos do mês.'}
+                  </small>
+                </div>
+              ) : (
+                <p className="kr-sub" style={{ marginTop: 12 }}>
+                  Este cliente não possui plano de mensalista ativo no momento.
+                </p>
+              )}
+
+              {canSeeFinance && (
+                <div style={{ marginTop: 14 }}>
+                  <h3>Comprovantes e mensalidades a receber</h3>
+                  {memCharges.length === 0 ? (
+                    <p className="kr-sub">Nenhuma mensalidade gerada para este cliente ainda.</p>
+                  ) : (
+                    <div className="kr-service-list">
+                      {memCharges.map(ch => {
+                        const paidAmt = paidByCharge.get(ch.id) || 0;
+                        const remaining = ch.amount - paidAmt;
+                        const chPayments = payments.filter(p => p.charge === ch.id);
+                        return (
+                          <article className="kr-service-row" key={ch.id}>
+                            <div>
+                              <strong>{ch.description}</strong>
+                              <div className="kr-cell-sub">
+                                Valor: {money(ch.amount)} · Venc.: {formatBrDate(ch.due)}
+                              </div>
+                              {chPayments.length > 0 && (
+                                <div className="kr-cell-sub">
+                                  Comprovante: {chPayments.map(p => `${money(p.amount)} (${p.method.toUpperCase()} em ${formatBrDate(p.paid_on)})`).join(', ')}
+                                </div>
+                              )}
+                            </div>
+                            {remaining <= 0 ? (
+                              <span className="kr-tag emerald">Pago · Validado</span>
+                            ) : canPay ? (
+                              <button
+                                type="button"
+                                className="btn primary small"
+                                onClick={() => {
+                                  setSelectedClient(null);
+                                  onReceiveCharge(ch);
+                                }}
+                              >
+                                Validar pagamento ({money(remaining)})
+                              </button>
+                            ) : (
+                              <span className="kr-tag warn">Pendente {money(remaining)}</span>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="actions" style={{ marginTop: 16 }}>
+                <button type="button" className="btn" onClick={() => setSelectedClient(null)}>Fechar</button>
+              </div>
+            </section>
+          </div>
+        );
+      })()}
     </section>
   );
 }
