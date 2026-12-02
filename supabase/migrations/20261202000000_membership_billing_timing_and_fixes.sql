@@ -22,7 +22,7 @@ begin
 
   fn_body := replace(fn_body, E'\r\n', E'\n');
 
-  -- 1. Case-insensitive & trimmed slug lookup on public/slots and book + non-blocking link_metrics telemetry
+  -- 1. Case-insensitive & trimmed slug lookup + fix PL/pgSQL ambiguous "day" in link_metrics ON CONFLICT
   fn_body := replace(fn_body,
     $t$select * into s from kroner_private.shops where slug = payload->>'slug' and active;$t$,
     $r$select * into s from kroner_private.shops where lower(slug) = lower(trim(coalesce(payload->>'slug', ''))) and active;$r$
@@ -32,24 +32,8 @@ begin
     $r$select * into s from kroner_private.shops where lower(slug) = lower(trim(coalesce(payload->>'slug', ''))) and active for update;$r$
   );
   fn_body := replace(fn_body,
-    $t$    shop_day := (now() at time zone coalesce(nullif(s.cfg->>'timezone', ''), 'America/Sao_Paulo'))::date;
-    insert into kroner_private.link_metrics(shop, day, public_views, slot_checks, last_view_at)
-    values (s.id, shop_day, case when action = 'public' then 1 else 0 end, case when action = 'slots' then 1 else 0 end, case when action = 'public' then now() else null end)
-    on conflict (shop, day) do update set
-      public_views = kroner_private.link_metrics.public_views + excluded.public_views,
-      slot_checks = kroner_private.link_metrics.slot_checks + excluded.slot_checks,
-      last_view_at = coalesce(excluded.last_view_at, kroner_private.link_metrics.last_view_at);$t$,
-    $r$    begin
-      shop_day := (now() at time zone coalesce(nullif(s.cfg->>'timezone', ''), 'America/Sao_Paulo'))::date;
-      insert into kroner_private.link_metrics(shop, day, public_views, slot_checks, last_view_at)
-      values (s.id, shop_day, case when action = 'public' then 1 else 0 end, case when action = 'slots' then 1 else 0 end, case when action = 'public' then now() else null end)
-      on conflict (shop, day) do update set
-        public_views = kroner_private.link_metrics.public_views + excluded.public_views,
-        slot_checks = kroner_private.link_metrics.slot_checks + excluded.slot_checks,
-        last_view_at = coalesce(excluded.last_view_at, kroner_private.link_metrics.last_view_at);
-    exception when others then
-      null;
-    end;$r$
+    'on conflict (shop, day) do update set',
+    'on conflict on constraint link_metrics_pkey do update set'
   );
 
   -- 2. Membership creation with billing_timing & frequency
@@ -141,8 +125,8 @@ begin
     );
   end if;
 
-  if position('billing_timing' in fn_body) = 0 then
-    raise exception 'kroner_private.api membership billing_timing patch failed';
+  if position('billing_timing' in fn_body) = 0 or position('on conflict (shop, day)' in fn_body) > 0 then
+    raise exception 'kroner_private.api membership/link_metrics patch failed';
   end if;
 
   execute 'create or replace function kroner_private.api(action text, payload jsonb) returns jsonb language plpgsql security definer set search_path to '''' as $fn$' || fn_body || '$fn$';

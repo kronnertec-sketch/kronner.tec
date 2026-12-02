@@ -302,6 +302,7 @@ test('30-day trial, registered-only client list, and founder platform admin isol
   assert.ok(mSql.includes('billing_timing'), 'Membership migration must add billing_timing');
   assert.ok(mSql.includes('frequency'), 'Membership migration must add frequency');
   assert.ok(mSql.includes('lower(slug) = lower(trim('), 'Public lookup must normalize slug');
+  assert.ok(mSql.includes('on conflict on constraint link_metrics_pkey'), 'Must avoid ambiguous day variable in ON CONFLICT');
 
   const shareGuide = fs.readFileSync(path.join(process.cwd(), 'components/share-guide.tsx'), 'utf8');
   assert.ok(shareGuide.includes('Testar meu link como cliente'), 'ShareGuide must provide client preview link');

@@ -190,7 +190,7 @@ begin
       case when action = 'slots' then 1 else 0 end,
       case when action = 'public' then now() else null end
     )
-    on conflict (shop, day) do update set
+    on conflict on constraint link_metrics_pkey do update set
       public_views = kroner_private.link_metrics.public_views + excluded.public_views,
       slot_checks = kroner_private.link_metrics.slot_checks + excluded.slot_checks,
       last_view_at = coalesce(excluded.last_view_at, kroner_private.link_metrics.last_view_at);
@@ -448,7 +448,7 @@ begin
     shop_day := (now() at time zone coalesce(nullif(s.cfg->>'timezone', ''), 'America/Sao_Paulo'))::date;
     insert into kroner_private.link_metrics(shop, day, share_copies, last_share_at)
     values (sid, shop_day, 1, now())
-    on conflict (shop, day) do update set
+    on conflict on constraint link_metrics_pkey do update set
       share_copies = kroner_private.link_metrics.share_copies + 1,
       last_share_at = now();
     return '{"ok":true}';
