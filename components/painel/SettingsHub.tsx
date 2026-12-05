@@ -1,9 +1,10 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   CalendarClock,
+  CalendarOff,
   CheckCircle2,
   CreditCard,
   Crown,
@@ -12,6 +13,7 @@ import {
   Plus,
   Save,
   Scissors,
+  Trash2,
   UserCog,
   Users,
 } from 'lucide-react';
@@ -21,6 +23,7 @@ import { money } from '@/lib/domain';
 import {
   WEEKDAY_NAMES,
   type ApiCallFn,
+  type AppointmentRow,
   type IdentityInfo,
   type ProfessionalRow,
   type ServiceRow,
@@ -33,6 +36,7 @@ type CategoryId =
   | 'booking'
   | 'services'
   | 'payments'
+  | 'vacations'
   | 'team'
   | 'account'
   | 'subscription';
@@ -45,7 +49,9 @@ type SettingsHubProps = {
   setShopName: (v: string) => void;
   services: ServiceRow[];
   professionals: ProfessionalRow[];
+  appointments?: AppointmentRow[];
   identity: IdentityInfo;
+  isPartner?: boolean;
   dirty: boolean;
   saving: boolean;
   onSaveSettings: () => Promise<boolean>;
@@ -54,6 +60,8 @@ type SettingsHubProps = {
   onOpenEditService: (svc: ServiceRow) => void;
   onToggleService: (svc: ServiceRow) => Promise<void>;
   onGoToEmployees: () => void;
+  onReloadWorkspace?: () => Promise<void>;
+  onGoToAgendaDay?: (day: string) => void;
   showWhatsappShortcutAlert?: boolean;
   onOpenWhatsappTutorial?: () => void;
   onMarkWhatsappShortcutDone?: () => void;
@@ -68,7 +76,9 @@ export function SettingsHub({
   setShopName,
   services,
   professionals,
+  appointments = [],
   identity,
+  isPartner = false,
   dirty,
   saving,
   onSaveSettings,
@@ -77,9 +87,12 @@ export function SettingsHub({
   onOpenEditService,
   onToggleService,
   onGoToEmployees,
+  onReloadWorkspace,
+  onGoToAgendaDay,
   showWhatsappShortcutAlert,
   onOpenWhatsappTutorial,
   onMarkWhatsappShortcutDone,
+  call,
 }: SettingsHubProps) {
   const isOwner = identity.role === 'owner';
   const isManager = identity.role === 'owner' || identity.role === 'partner';
@@ -117,6 +130,15 @@ export function SettingsHub({
             visible: isManager,
           },
           {
+            id: 'vacations' as const,
+            label: 'Férias e Folgas',
+            desc: professionals.length > 1
+              ? 'Organize suas folgas e férias da equipe'
+              : 'Organize seus dias de folga e férias',
+            icon: CalendarOff,
+            visible: true,
+          },
+          {
             id: 'team' as const,
             label: 'Equipe e permissões',
             desc: 'Papéis, comissões e regras operacionais da equipe',
@@ -148,6 +170,98 @@ export function SettingsHub({
   const [savedToast, setSavedToast] = useState(false);
   const [bufferEnabled, setBufferEnabled] = useState((cfg.buffer ?? 10) > 0);
   const [overtimeEnabled, setOvertimeEnabled] = useState((cfg.overtimeMinutes ?? 0) > 0);
+  const [teamList, setTeamList] = useState<ProfessionalRow[]>([]);
+  const [vacProf, setVacProf] = useState<string>(identity.id || professionals[0]?.id || '');
+  const [vacStart, setVacStart] = useState('');
+  const [vacEnd, setVacEnd] = useState('');
+  const [vacReason, setVacReason] = useState('Folga / Férias');
+  const [vacBusy, setVacBusy] = useState(false);
+  const [vacMsg, setVacMsg] = useState('');
+  const [vacErr, setVacErr] = useState('');
+  const [vacConfirm, setVacConfirm] = useState<{
+    professional: string;
+    start: string;
+    end: string;
+    reason: string;
+    conflicts: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (activeCat !== 'vacations') return;
+    call('team:list')
+      .then(res => {
+        if (Array.isArray(res)) {
+          setTeamList((res as ProfessionalRow[]).filter(m => m.status === 'active'));
+        }
+      })
+      .catch(() => {});
+  }, [activeCat, call]);
+
+  async function submitVacation(confirmConflicts = false) {
+    const targetProf = professionals.length <= 1 ? (identity.id || professionals[0]?.id || '') : (vacProf || identity.id);
+    const start = vacConfirm?.start || vacStart;
+    const end = vacConfirm?.end || vacEnd || start;
+    const reason = vacConfirm?.reason || vacReason;
+    if (!targetProf || !start) return;
+    setVacBusy(true);
+    setVacErr('');
+    setVacMsg('');
+    try {
+      const res = (await call('team:add_vacation', {
+        professional: targetProf,
+        start,
+        end,
+        reason,
+        confirm_conflicts: confirmConflicts,
+      })) as { ok?: boolean; needsConfirmation?: boolean; conflicts?: number };
+
+      if (res?.needsConfirmation) {
+        setVacConfirm({
+          professional: targetProf,
+          start,
+          end,
+          reason,
+          conflicts: Number(res.conflicts || 1),
+        });
+        return;
+      }
+
+      setVacConfirm(null);
+      setVacStart('');
+      setVacEnd('');
+      setVacMsg(
+        Number(res?.conflicts || 0) > 0
+          ? `Folga/férias marcada! Lembre-se de reorganizar os ${res.conflicts} atendimento(s) que já estavam agendados nesses dias.`
+          : 'Folga/férias marcada e dias bloqueados na agenda dos clientes.'
+      );
+      const refreshed = await call('team:list');
+      if (Array.isArray(refreshed)) {
+        setTeamList((refreshed as ProfessionalRow[]).filter(m => m.status === 'active'));
+      }
+      if (onReloadWorkspace) await onReloadWorkspace();
+    } catch (err) {
+      setVacErr(err instanceof Error ? err.message : 'Erro ao salvar folga/férias.');
+    } finally {
+      setVacBusy(false);
+    }
+  }
+
+  async function deleteVacation(profId: string, vacId: string) {
+    setVacBusy(true);
+    setVacErr('');
+    try {
+      await call('team:remove_vacation', { professional: profId, id: vacId });
+      const refreshed = await call('team:list');
+      if (Array.isArray(refreshed)) {
+        setTeamList((refreshed as ProfessionalRow[]).filter(m => m.status === 'active'));
+      }
+      if (onReloadWorkspace) await onReloadWorkspace();
+    } catch (err) {
+      setVacErr(err instanceof Error ? err.message : 'Erro ao remover folga/férias.');
+    } finally {
+      setVacBusy(false);
+    }
+  }
 
   const overtimePreviewLimit = useMemo(() => {
     const mins = Math.max(0, Math.min(180, Number(cfg.overtimeMinutes || 0)));
@@ -349,6 +463,19 @@ export function SettingsHub({
                     </select>
                   </label>
                 </div>
+
+                {isPartner && isOwner && (
+                  <label className="checkbox" style={{ marginTop: 14 }}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(cfg.hidePartnerTab)}
+                      onChange={e => setCfg({ ...cfg, hidePartnerTab: e.target.checked })}
+                    />
+                    <span>
+                      <strong>Ocultar aba Parceiro</strong> (ative quando quiser gravar vídeos/conteúdos mostrando apenas o sistema da barbearia; salve as alterações para aplicar).
+                    </span>
+                  </label>
+                )}
               </div>
 
               <div className="card kr-preview-card">
@@ -720,6 +847,178 @@ export function SettingsHub({
                   </div>
                 </div>
               </div>
+            </div>
+          )}
+
+          {activeCat === 'vacations' && (
+            <div className="kr-settings-stack">
+              <div className="card kr-form-card">
+                <h3>
+                  {professionals.length > 1
+                    ? isManager
+                      ? 'Organizar férias e folgas da barbearia'
+                      : 'Minhas férias e folgas programadas'
+                    : 'Organizar minhas férias e folgas'}
+                </h3>
+                <p className="kr-sub">
+                  {isManager
+                    ? 'Os dias marcados aqui somem imediatamente para os clientes no link de agendamento. Se já houver clientes agendados nessas datas, o sistema avisará você antes de finalizar.'
+                    : 'Folgas e férias marcadas pela gestão aparecem abaixo para você acompanhar.'}
+                </p>
+
+                {vacErr && <p role="alert" className="notice danger">{vacErr}</p>}
+                {vacMsg && (
+                  <div role="status" className="notice success-notice" style={{ marginBottom: 12 }}>
+                    <span>{vacMsg}</span>
+                    {onGoToAgendaDay && vacConfirm?.start && (
+                      <button type="button" className="btn small" onClick={() => onGoToAgendaDay(vacConfirm.start)}>
+                        Ver na Agenda
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {isManager && (
+                  <form
+                    onSubmit={e => {
+                      e.preventDefault();
+                      void submitVacation(false);
+                    }}
+                    style={{ marginTop: 12 }}
+                  >
+                    <div className="kr-form-grid">
+                      {professionals.length > 1 && (
+                        <label>
+                          Profissional
+                          <select value={vacProf} onChange={e => setVacProf(e.target.value)}>
+                            {professionals.map(p => (
+                              <option key={p.id} value={p.id}>
+                                {p.id === identity.id ? `${p.name} (Minha cadeira)` : p.name}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      <label>
+                        Data inicial *
+                        <input type="date" required value={vacStart} onChange={e => setVacStart(e.target.value)} />
+                      </label>
+                      <label>
+                        Data final (opcional)
+                        <input
+                          type="date"
+                          min={vacStart || undefined}
+                          value={vacEnd}
+                          onChange={e => setVacEnd(e.target.value)}
+                        />
+                      </label>
+                      <label>
+                        Motivo
+                        <input
+                          type="text"
+                          maxLength={120}
+                          placeholder="Ex.: Férias, folga, viagem"
+                          value={vacReason}
+                          onChange={e => setVacReason(e.target.value)}
+                        />
+                      </label>
+                    </div>
+                    <div className="actions" style={{ marginTop: 12 }}>
+                      <button type="submit" className="btn primary" disabled={vacBusy}>
+                        <CalendarOff size={15} /> {vacBusy ? 'Salvando…' : 'Marcar folga / férias'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+
+              <div className="card kr-list-card">
+                <h3>{isManager && professionals.length > 1 ? 'Folgas e férias cadastradas' : 'Meus períodos marcados'}</h3>
+                {(() => {
+                  const source = teamList.length > 0 ? teamList : professionals;
+                  const visibleProfs = isManager
+                    ? source
+                    : source.filter(p => p.id === identity.id);
+                  const allRows = visibleProfs.flatMap(p =>
+                    (p.vacations || []).map(v => ({ profId: p.id, profName: p.name, ...v }))
+                  );
+                  if (allRows.length === 0) {
+                    return <p className="empty-state">Nenhuma folga ou férias cadastrada.</p>;
+                  }
+                  return (
+                    <div className="kr-service-list">
+                      {allRows.map(v => (
+                        <article className="kr-service-row" key={`${v.profId}-${v.id}`}>
+                          <div>
+                            <strong>{v.profName}</strong> ·{' '}
+                            <span>
+                              {v.start.split('-').reverse().join('/')}
+                              {v.end && v.end !== v.start ? ` até ${v.end.split('-').reverse().join('/')}` : ''}
+                            </span>
+                            <div className="kr-cell-sub">{v.reason || 'Folga / Férias'}</div>
+                          </div>
+                          {isManager && (
+                            <button
+                              type="button"
+                              className="btn small"
+                              disabled={vacBusy}
+                              onClick={() => void deleteVacation(v.profId, v.id)}
+                            >
+                              <Trash2 size={14} /> Remover
+                            </button>
+                          )}
+                        </article>
+                      ))}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {vacConfirm && (() => {
+                const affected = appointments.filter(a => {
+                  if (a.professional !== vacConfirm.professional || a.status !== 'booked') return false;
+                  const d = a.starts.slice(0, 10);
+                  return d >= vacConfirm.start && d <= vacConfirm.end;
+                });
+                return (
+                  <div className="overlay" onClick={() => setVacConfirm(null)}>
+                    <section className="modal" role="dialog" aria-modal="true" aria-label="Aviso de clientes agendados" onClick={e => e.stopPropagation()}>
+                      <div className="split">
+                        <h2>Atenção: clientes agendados nesse período</h2>
+                        <button type="button" className="close" aria-label="Fechar" onClick={() => setVacConfirm(null)}>×</button>
+                      </div>
+                      <p>
+                        Existem <strong>{vacConfirm.conflicts}</strong> atendimento(s) já marcado(s) entre{' '}
+                        <strong>{vacConfirm.start.split('-').reverse().join('/')}</strong> e{' '}
+                        <strong>{vacConfirm.end.split('-').reverse().join('/')}</strong>:
+                      </p>
+                      {affected.length > 0 && (
+                        <ul style={{ margin: '8px 0 12px 18px', fontSize: 13 }}>
+                          {affected.slice(0, 8).map(a => (
+                            <li key={a.id}>
+                              {a.starts.slice(0, 10).split('-').reverse().join('/')} às {a.starts.slice(11, 16)}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      <p className="kr-sub">
+                        Ao confirmar, os horários ficam bloqueados para novos clientes e você precisará entrar na Agenda desses dias para avisar/reorganizar os clientes já marcados.
+                      </p>
+                      <div className="actions">
+                        <button type="button" className="btn" onClick={() => setVacConfirm(null)}>Cancelar</button>
+                        {onGoToAgendaDay && (
+                          <button type="button" className="btn" onClick={() => { const d = vacConfirm.start; setVacConfirm(null); onGoToAgendaDay(d); }}>
+                            Abrir Agenda do dia
+                          </button>
+                        )}
+                        <button type="button" className="btn primary" disabled={vacBusy} onClick={() => void submitVacation(true)}>
+                          OK, marcar folga mesmo assim
+                        </button>
+                      </div>
+                    </section>
+                  </div>
+                );
+              })()}
             </div>
           )}
 

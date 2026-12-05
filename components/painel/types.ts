@@ -25,6 +25,7 @@ export type ShopConfig = {
   cancelMinutes: number;
   grace: number;
   returnDays?: number;
+  hidePartnerTab?: boolean;
   creditFee: number;
   debitFee: number;
   city: string;

@@ -57,16 +57,18 @@ export function useApi() {
       const { data, error } = await client.rpc(
         action.startsWith('admin:')
           ? 'kroner_platform_admin'
-          : action.startsWith('team:')
-            ? 'kroner_team'
-            : action.startsWith('pos:')
-              ? 'kroner_pos'
-              : action.startsWith('manage:')
-                ? 'kroner_management'
-                : action.startsWith('notify:')
-                  ? 'kroner_notifications'
-                  : 'kroner_api',
-        { action: action.replace(/^(admin|team|pos|manage|notify):/, ''), payload }
+          : action.startsWith('partner:')
+            ? 'kroner_partner_dashboard'
+            : action.startsWith('team:')
+              ? 'kroner_team'
+              : action.startsWith('pos:')
+                ? 'kroner_pos'
+                : action.startsWith('manage:')
+                  ? 'kroner_management'
+                  : action.startsWith('notify:')
+                    ? 'kroner_notifications'
+                    : 'kroner_api',
+        { action: action.replace(/^(admin|partner|team|pos|manage|notify):/, ''), payload }
       );
       if (error) throw formatRpcError(error);
       return data;

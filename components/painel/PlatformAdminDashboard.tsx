@@ -131,8 +131,46 @@ type Props = {
   onSignOut: () => void;
 };
 
-type AdminTab = 'overview' | 'shops' | 'cohorts' | 'logs';
+type AdminTab = 'overview' | 'shops' | 'partners' | 'cohorts' | 'logs';
 type ShopFilter = 'all' | 'paid' | 'trialing' | 'inactive' | 'linking' | 'idle';
+
+type PartnersOverview = {
+  totals: {
+    totalPartners: number;
+    activeLinks: number;
+    totalClicks: number;
+    totalReferrals: number;
+    payingReferrals: number;
+    trialingReferrals: number;
+    churnedReferrals: number;
+    returnedReferrals: number;
+    totalRevenueCents: number;
+    totalPendingCents: number;
+    totalPaidCents: number;
+    nextPayoutDate: string;
+  };
+  partners: Array<{
+    id: string;
+    name: string;
+    email: string;
+    phone: string;
+    code: string;
+    validFrom: string;
+    validUntil: string;
+    active: boolean;
+    linkValidNow: boolean;
+    linkClicks: number;
+    notes: string;
+    signups: number;
+    trials: number;
+    paying: number;
+    churned: number;
+    returned: number;
+    revenueGeneratedCents: number;
+    pendingCents: number;
+    paidCents: number;
+  }>;
+};
 
 function fmtDateTime(iso?: string | null): string {
   if (!iso) return '—';
@@ -197,14 +235,31 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
   const [search, setSearch] = useState('');
   const [shopFilter, setShopFilter] = useState<ShopFilter>('all');
   const [logCategory, setLogCategory] = useState<string>('all');
+  const [partnersData, setPartnersData] = useState<PartnersOverview | null>(null);
+  const [partnerBusy, setPartnerBusy] = useState(false);
+  const [partnerMsg, setPartnerMsg] = useState('');
+  const [newPartner, setNewPartner] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    code: '',
+    valid_from: new Date().toISOString().slice(0, 10),
+    notes: '',
+  });
+  const [renewTarget, setRenewTarget] = useState<{ id: string; name: string } | null>(null);
+  const [renewPass, setRenewPass] = useState('');
 
   const fetchOverview = useCallback(
     async (days = windowDays) => {
       setLoading(true);
       setError('');
       try {
-        const res = await call('admin:overview', { days });
+        const [res, pRes] = await Promise.all([
+          call('admin:overview', { days }),
+          call('admin:partners_overview').catch(() => null),
+        ]);
         setOverview(res as AdminOverview);
+        if (pRes) setPartnersData(pRes as PartnersOverview);
       } catch (e) {
         setError((e as Error).message || 'Não foi possível carregar os dados da plataforma.');
       } finally {
@@ -213,6 +268,77 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
     },
     [call, windowDays]
   );
+
+  async function handleCreatePartner(e: React.FormEvent) {
+    e.preventDefault();
+    setPartnerBusy(true);
+    setError('');
+    setPartnerMsg('');
+    try {
+      const res = await call('admin:partner_create', newPartner);
+      setNewPartner({
+        name: '',
+        email: '',
+        phone: '',
+        code: '',
+        valid_from: new Date().toISOString().slice(0, 10),
+        notes: '',
+      });
+      setPartnerMsg(`Parceiro cadastrado com código "${res.code}". Envie o link e peça para ele acessar com o e-mail cadastrado.`);
+      await fetchOverview(windowDays);
+    } catch (err) {
+      setError((err as Error).message || 'Não foi possível cadastrar o parceiro.');
+    } finally {
+      setPartnerBusy(false);
+    }
+  }
+
+  async function handleRenewPartner(e: React.FormEvent) {
+    e.preventDefault();
+    if (!renewTarget) return;
+    setPartnerBusy(true);
+    setError('');
+    setPartnerMsg('');
+    try {
+      await call('admin:partner_renew', { id: renewTarget.id, password: renewPass });
+      setPartnerMsg(`Link de ${renewTarget.name} estendido por mais 12 meses.`);
+      setRenewTarget(null);
+      setRenewPass('');
+      await fetchOverview(windowDays);
+    } catch (err) {
+      setError((err as Error).message || 'Senha incorreta ou falha ao renovar.');
+    } finally {
+      setPartnerBusy(false);
+    }
+  }
+
+  async function handleMarkPartnerPaid(id: string, name: string) {
+    if (!confirm(`Confirmar pagamento de todas as comissões pendentes de ${name}?`)) return;
+    setPartnerBusy(true);
+    setError('');
+    try {
+      const res = await call('admin:partner_mark_paid', { id });
+      setPartnerMsg(`Repasse registrado para ${name} (${res.paidCount} lançamento(s) marcado(s) como pago).`);
+      await fetchOverview(windowDays);
+    } catch (err) {
+      setError((err as Error).message || 'Erro ao registrar repasse.');
+    } finally {
+      setPartnerBusy(false);
+    }
+  }
+
+  async function handleTogglePartner(id: string, nextActive: boolean) {
+    setPartnerBusy(true);
+    setError('');
+    try {
+      await call('admin:partner_toggle', { id, active: nextActive });
+      await fetchOverview(windowDays);
+    } catch (err) {
+      setError((err as Error).message || 'Erro ao alterar status.');
+    } finally {
+      setPartnerBusy(false);
+    }
+  }
 
   useEffect(() => {
     void fetchOverview(windowDays);
@@ -306,6 +432,13 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
             </button>
             <button
               type="button"
+              className={`kr-topnav-pill ${tab === 'partners' ? 'active' : ''}`}
+              onClick={() => setTab('partners')}
+            >
+              Parceiros
+            </button>
+            <button
+              type="button"
               className={`kr-topnav-pill ${tab === 'cohorts' ? 'active' : ''}`}
               onClick={() => setTab('cohorts')}
             >
@@ -362,6 +495,7 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
             [
               ['overview', 'Visão geral'],
               ['shops', 'Barbearias'],
+              ['partners', 'Parceiros'],
               ['cohorts', 'Coortes'],
               ['logs', 'Logs'],
             ] as Array<[AdminTab, string]>
@@ -760,6 +894,269 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
               </table>
             </div>
           </section>
+        )}
+
+        {/* Partners / Affiliates Program */}
+        {tab === 'partners' && (
+          <div style={{ marginTop: 16 }}>
+            {partnerMsg && (
+              <div role="status" className="notice success-notice" style={{ marginBottom: 14 }}>
+                {partnerMsg}
+              </div>
+            )}
+
+            {partnersData && (
+              <div className="kr-bento" style={{ marginBottom: 16 }}>
+                <section className="kr-bento-card">
+                  <div className="kr-bento-head">
+                    <div>
+                      <h2>Parceiros cadastrados</h2>
+                      <small>Links ativos dentro da validade de 12 meses</small>
+                    </div>
+                  </div>
+                  <strong style={{ fontSize: '1.9rem' }}>{partnersData.totals.totalPartners}</strong>
+                  <div className="kr-sub" style={{ marginTop: 4 }}>
+                    <strong>{partnersData.totals.activeLinks}</strong> link(s) válido(s) agora ·{' '}
+                    <strong>{partnersData.totals.totalClicks}</strong> cliques totais
+                  </div>
+                </section>
+
+                <section className="kr-bento-card">
+                  <div className="kr-bento-head">
+                    <div>
+                      <h2>Clientes gerados p/ Kronner</h2>
+                      <small>Conversão e retenção do canal de afiliados</small>
+                    </div>
+                  </div>
+                  <strong style={{ fontSize: '1.9rem' }}>{partnersData.totals.totalReferrals}</strong>
+                  <div className="kr-sub" style={{ marginTop: 4 }}>
+                    <strong>{partnersData.totals.payingReferrals}</strong> pagantes ·{' '}
+                    <strong>{partnersData.totals.trialingReferrals}</strong> em teste 30d
+                  </div>
+                  <div className="kr-tags" style={{ marginTop: 8 }}>
+                    <span className="kr-tag danger">{partnersData.totals.churnedReferrals} cancelaram</span>
+                    {partnersData.totals.returnedReferrals > 0 && (
+                      <span className="kr-tag emerald">{partnersData.totals.returnedReferrals} retornaram</span>
+                    )}
+                  </div>
+                </section>
+
+                <section className="kr-bento-card">
+                  <div className="kr-bento-head">
+                    <div>
+                      <h2>Comissões (15% até 12x)</h2>
+                      <small>Próximo repasse: {fmtDate(partnersData.totals.nextPayoutDate)}</small>
+                    </div>
+                  </div>
+                  <strong style={{ fontSize: '1.9rem' }}>{money(partnersData.totals.totalPendingCents)}</strong>
+                  <div className="kr-sub" style={{ marginTop: 4 }}>
+                    a pagar · Já pago: <strong>{money(partnersData.totals.totalPaidCents)}</strong> · Receita Kronner:{' '}
+                    <strong>{money(partnersData.totals.totalRevenueCents)}</strong>
+                  </div>
+                </section>
+              </div>
+            )}
+
+            <section className="card kr-form-card" style={{ marginBottom: 16 }}>
+              <h3>Cadastrar novo parceiro (acesso vitalício + link 12 meses)</h3>
+              <p className="kr-sub" style={{ marginBottom: 12 }}>
+                O e-mail cadastrado entra na Kronner com acesso vitalício gratuito, recebe a aba Parceiro e gera comissões de 15% por até 12 pagamentos de cada barbearia indicada.
+              </p>
+              <form onSubmit={handleCreatePartner}>
+                <div className="form-grid">
+                  <label>Nome do parceiro *
+                    <input
+                      required
+                      minLength={2}
+                      placeholder="Ex.: Barbearia Modelo / João"
+                      value={newPartner.name}
+                      onChange={e => setNewPartner({ ...newPartner, name: e.target.value })}
+                    />
+                  </label>
+                  <label>E-mail (Gmail de acesso) *
+                    <input
+                      required
+                      type="email"
+                      placeholder="parceiro@gmail.com"
+                      value={newPartner.email}
+                      onChange={e => setNewPartner({ ...newPartner, email: e.target.value })}
+                    />
+                  </label>
+                  <label>WhatsApp / Telefone
+                    <input
+                      type="tel"
+                      placeholder="(34) 99999-0000"
+                      value={newPartner.phone}
+                      onChange={e => setNewPartner({ ...newPartner, phone: e.target.value })}
+                    />
+                  </label>
+                  <label>Código do link (opcional)
+                    <input
+                      placeholder="Ex.: joao15 (automático se vazio)"
+                      value={newPartner.code}
+                      onChange={e => setNewPartner({ ...newPartner, code: e.target.value })}
+                    />
+                  </label>
+                  <label>Link válido a partir de *
+                    <input
+                      required
+                      type="date"
+                      value={newPartner.valid_from}
+                      onChange={e => setNewPartner({ ...newPartner, valid_from: e.target.value })}
+                    />
+                  </label>
+                  <label>Observação (opcional)
+                    <input
+                      placeholder="Ex.: Contrato 1 ano Instagram"
+                      value={newPartner.notes}
+                      onChange={e => setNewPartner({ ...newPartner, notes: e.target.value })}
+                    />
+                  </label>
+                </div>
+                <div className="actions" style={{ marginTop: 12 }}>
+                  <button type="submit" className="btn primary" disabled={partnerBusy}>
+                    {partnerBusy ? 'Salvando…' : 'Cadastrar parceiro e gerar link'}
+                  </button>
+                </div>
+              </form>
+            </section>
+
+            <section className="card kr-list-card">
+              <h3>Desempenho por parceiro ({partnersData?.partners.length ?? 0})</h3>
+              {!partnersData?.partners.length ? (
+                <p className="empty-state">Nenhum parceiro cadastrado ainda.</p>
+              ) : (
+                <div className="kr-table-wrap">
+                  <table className="kr-table">
+                    <thead>
+                      <tr>
+                        <th>Parceiro / Link</th>
+                        <th>Vigência (12 meses)</th>
+                        <th>Cliques → Clientes</th>
+                        <th className="num">Receita Kronner</th>
+                        <th className="num">A pagar / Pago</th>
+                        <th className="num">Ações</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {partnersData.partners.map(pt => {
+                        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kronnertec.com.br';
+                        const refLink = `${origin}/?ref=${encodeURIComponent(pt.code)}`;
+                        return (
+                          <tr key={pt.id}>
+                            <td>
+                              <strong>{pt.name}</strong>
+                              <div className="kr-cell-sub">{pt.email} {pt.phone ? `· ${pt.phone}` : ''}</div>
+                              <div className="kr-cell-sub mono">{refLink}</div>
+                              <button
+                                type="button"
+                                className="btn small"
+                                style={{ marginTop: 4 }}
+                                onClick={() => {
+                                  void navigator.clipboard.writeText(refLink);
+                                  setPartnerMsg(`Link de ${pt.name} copiado!`);
+                                }}
+                              >
+                                Copiar link
+                              </button>
+                            </td>
+                            <td>
+                              <span className={`kr-tag ${pt.linkValidNow ? 'emerald' : pt.active ? 'warn' : 'danger'}`}>
+                                {pt.linkValidNow ? 'Link ativo' : pt.active ? 'Fora da vigência' : 'Pausado'}
+                              </span>
+                              <div className="kr-cell-sub">
+                                De {fmtDate(pt.validFrom)} até {fmtDate(pt.validUntil)}
+                              </div>
+                            </td>
+                            <td>
+                              <strong>{pt.linkClicks}</strong> cliques · <strong>{pt.signups}</strong> lojas
+                              <div className="kr-cell-sub">
+                                {pt.paying} pagantes · {pt.trials} teste · {pt.churned} cancel. · {pt.returned} retorn.
+                              </div>
+                            </td>
+                            <td className="num mono">
+                              <strong>{money(pt.revenueGeneratedCents)}</strong>
+                            </td>
+                            <td className="num mono">
+                              <strong style={{ color: pt.pendingCents > 0 ? 'var(--accent, #0d6e52)' : undefined }}>
+                                {money(pt.pendingCents)}
+                              </strong>
+                              <div className="kr-cell-sub">Pago: {money(pt.paidCents)}</div>
+                            </td>
+                            <td className="num">
+                              <div className="kr-actions-row" style={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                                <button
+                                  type="button"
+                                  className="btn small"
+                                  disabled={partnerBusy}
+                                  onClick={() => {
+                                    setRenewTarget({ id: pt.id, name: pt.name });
+                                    setRenewPass('');
+                                  }}
+                                >
+                                  Renovar +12m
+                                </button>
+                                {pt.pendingCents > 0 && (
+                                  <button
+                                    type="button"
+                                    className="btn primary small"
+                                    disabled={partnerBusy}
+                                    onClick={() => void handleMarkPartnerPaid(pt.id, pt.name)}
+                                  >
+                                    Marcar pago
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="btn small"
+                                  disabled={partnerBusy}
+                                  onClick={() => void handleTogglePartner(pt.id, !pt.active)}
+                                >
+                                  {pt.active ? 'Pausar' : 'Reativar'}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            {renewTarget && (
+              <div className="overlay" onClick={() => setRenewTarget(null)}>
+                <section className="modal" role="dialog" aria-modal="true" aria-label="Renovar parceria" onClick={e => e.stopPropagation()}>
+                  <div className="split">
+                    <h2>Estender link por +12 meses</h2>
+                    <button type="button" className="close" aria-label="Fechar" onClick={() => setRenewTarget(null)}>×</button>
+                  </div>
+                  <p>
+                    Confirme a extensão de validade do link de <strong>{renewTarget.name}</strong> por mais 12 meses digitando a senha executável de confirmação:
+                  </p>
+                  <form onSubmit={handleRenewPartner}>
+                    <label>Senha executável
+                      <input
+                        type="password"
+                        required
+                        autoFocus
+                        placeholder="Digite a senha de confirmação"
+                        value={renewPass}
+                        onChange={e => setRenewPass(e.target.value)}
+                      />
+                    </label>
+                    <div className="actions">
+                      <button type="button" className="btn" onClick={() => setRenewTarget(null)}>Cancelar</button>
+                      <button type="submit" className="btn primary" disabled={partnerBusy}>
+                        {partnerBusy ? 'Confirmando…' : 'Confirmar +12 meses'}
+                      </button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            )}
+          </div>
         )}
 
         {/* Supabase Logs Interpreter */}

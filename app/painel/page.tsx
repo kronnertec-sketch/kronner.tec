@@ -10,6 +10,7 @@ import {ReportsPanel} from '@/components/painel/ReportsPanel';
 import {EmployeesPanel} from '@/components/painel/EmployeesPanel';
 import {SettingsHub} from '@/components/painel/SettingsHub';
 import {InstallPushCard} from '@/components/painel/InstallPushCard';
+import {PartnerPanel} from '@/components/painel/PartnerPanel';
 import {PlatformAdminDashboard} from '@/components/painel/PlatformAdminDashboard';
 import {WhatsappShortcutCard,WhatsappShortcutPrompt} from '@/components/painel/WhatsappShortcutCard';
 import {registerKronnerServiceWorker} from '@/lib/push-client';
@@ -20,7 +21,7 @@ import {
   LayoutDashboard,CalendarDays,Users,Wallet,Bell,Settings,LogOut,Plus,
   ArrowUpRight,Copy,ChevronRight,ChevronLeft,Check,Scissors,Menu,FileBarChart,
   Repeat,HelpCircle,User,Clock,Tag,Coffee,X,CheckCircle2,XCircle,MessageCircle,
-  RefreshCw,Trash2,Lock,UserCog,CalendarPlus,CalendarX2,Sun
+  RefreshCw,Trash2,Lock,UserCog,CalendarPlus,CalendarX2,Sun,Award
 } from 'lucide-react';
 import {useApi} from '@/lib/supabase';
 import {useAuth,useClerk,useSession,useUser} from '@clerk/react';
@@ -38,6 +39,7 @@ const tabs=[
   ['reports','Relatórios',FileBarChart],
   ['notices','Avisos',Bell],
   ['share','Divulgue sua agenda',Copy],
+  ['partner','Parceiro',Award],
   ['settings','Configurações',Settings]
 ] as const;
 
@@ -45,6 +47,7 @@ const methods=[['pix','Pix'],['cash','Dinheiro'],['credit','Crédito'],['debit',
 
 const descriptions:Record<string,string>={
   share:'Seu link e orientações para facilitar o atendimento no WhatsApp.',
+  partner:'Seu link exclusivo de indicação, desempenho e comissões semestrais de 15%.',
   overview:'Seu dia e os números que merecem atenção.',
   agenda:'Organize seus horários, encaixes e pausas.',
   clients:'Base geral da barbearia, pendências, atrasos e follow-up.',
@@ -96,6 +99,8 @@ export default function Dashboard(){
   const [settingsDirty,setSettingsDirty]=useState(false);
   const [onboarding,setOnboarding]=useState(false);
   const [platformAdmin,setPlatformAdmin]=useState<{email:string}|null>(null);
+  const [isPartner,setIsPartner]=useState(false);
+  const [holidayConfirm,setHolidayConfirm]=useState<{date:string;conflicts:number}|null>(null);
   const call=useApi();
   const {isLoaded,isSignedIn}=useAuth();
   const {session,isLoaded:sessionLoaded}=useSession();
@@ -205,6 +210,7 @@ export default function Dashboard(){
         return;
       }
       setPlatformAdmin(null);
+      setIsPartner(Boolean(d.isPartner));
       if(d.onboarding){setOnboarding(true);return;}
       setOnboarding(false);
       S(d);
@@ -424,28 +430,41 @@ export default function Dashboard(){
     try{await call('notify:mark_all_read');}catch{}
   }
 
-  async function decideHoliday(holidayDate:string,decision:'open'|'closed'){
+  async function decideHoliday(holidayDate:string,decision:'open'|'closed',confirmConflicts=false){
     const msg=decision==='open'
       ?'Salvo: você vai trabalhar. O feriado continua na aba de Avisos caso queira mudar de ideia, sem novos alertas.'
-      :'Salvo: agenda fechada no feriado. Ele continua na aba de Avisos caso queira mudar sua escolha.';
-    if(role!=='owner'){
-      const ok=await mutate('team:holiday',{date:holidayDate,decision},false);
-      if(ok){Toast(msg);setTimeout(()=>Toast(''),5000);}
-      return;
-    }
-    const nextCfg:Row={...cfg,holidayDecisions:{...(cfg.holidayDecisions||{}),[holidayDate]:decision}};
-    C(nextCfg);
-    if(data?.shop.active){
-      const normalized=phone(nextCfg.phone||data.shop.cfg.phone||'34999990000');
-      const ok=await mutate('settings',{name,cfg:{...settingsValues(nextCfg),phone:normalized,setupStep:step},activate:true},false);
-      if(ok){
-        await mutate('team:holiday',{date:holidayDate,decision},false);
+      :'Salvo: agenda fechada no feriado. Lembre-se de avisar clientes que já estavam agendados, caso haja.';
+    try{
+      if(decision==='closed'&&!confirmConflicts){
+        const checkRes=await call('team:holiday',{date:holidayDate,decision,confirm_conflicts:false}) as {ok?:boolean;needsConfirmation?:boolean;conflicts?:number};
+        if(checkRes?.needsConfirmation){
+          setHolidayConfirm({date:holidayDate,conflicts:Number(checkRes.conflicts||1)});
+          return;
+        }
+      }
+      if(role!=='owner'){
+        const ok=await mutate('team:holiday',{date:holidayDate,decision,confirm_conflicts:confirmConflicts},false);
+        if(ok){setHolidayConfirm(null);Toast(msg);setTimeout(()=>Toast(''),5000);}
+        return;
+      }
+      const nextCfg:Row={...cfg,holidayDecisions:{...(cfg.holidayDecisions||{}),[holidayDate]:decision}};
+      C(nextCfg);
+      if(data?.shop.active){
+        const normalized=phone(nextCfg.phone||data.shop.cfg.phone||'34999990000');
+        const ok=await mutate('settings',{name,cfg:{...settingsValues(nextCfg),phone:normalized,setupStep:step},activate:true},false);
+        if(ok){
+          await call('team:holiday',{date:holidayDate,decision,confirm_conflicts:true});
+          setHolidayConfirm(null);
+          Toast(msg);
+          setTimeout(()=>Toast(''),5000);
+        }
+      }else{
+        setHolidayConfirm(null);
         Toast(msg);
         setTimeout(()=>Toast(''),5000);
       }
-    }else{
-      Toast(msg);
-      setTimeout(()=>Toast(''),5000);
+    }catch(e){
+      E((e as Error).message);
     }
   }
 
@@ -643,7 +662,7 @@ export default function Dashboard(){
           )}
           {error&&<p role="alert" className="notice danger">{error}</p>}
           <div className="actions" style={{marginTop:12}}>
-            <button disabled={busy} className="btn primary" onClick={async()=>{B(true);try{await call('create_shop');await load();}catch(e){E((e as Error).message);}finally{B(false);}}}>Criar minha barbearia</button>
+            <button disabled={busy} className="btn primary" onClick={async()=>{B(true);try{let ref='';try{const ts=Number(localStorage.getItem('kroner:ref_ts')||0);if(Date.now()-ts<30*86400*1000)ref=localStorage.getItem('kroner:ref')||'';}catch{}await call('create_shop',ref?{ref}:{});try{localStorage.removeItem('kroner:ref');localStorage.removeItem('kroner:ref_ts');}catch{}await load();}catch(e){E((e as Error).message);}finally{B(false);}}}>Criar minha barbearia</button>
             <button type="button" className="btn" onClick={async()=>{try{sessionStorage.removeItem('kroner:convite');for(const k of Object.keys(sessionStorage)){if(k.startsWith('booking:'))sessionStorage.removeItem(k);}}catch{}await signOut();location.assign('/entrar?next=/painel');}}>Entrar com outra conta</button>
           </div>
         </section>
@@ -676,6 +695,7 @@ export default function Dashboard(){
   const canPay=isManager||identity.can_register_payment;
   const canSeeFinance=isManager||identity.finance;
   const visibleTabs=tabs.filter(([id])=>{
+    if(id==='partner')return role==='owner'&&isPartner&&!cfg.hidePartnerTab;
     if(isManager)return true;
     if(id==='monthly')return identity.can_manage_memberships;
     if(id==='finance')return identity.finance;
@@ -701,7 +721,7 @@ export default function Dashboard(){
 
   const topPillTabs=visibleTabs.filter(([id])=>['overview','agenda','clients','finance','reports'].includes(id));
   const railGroup1=visibleTabs.filter(([id])=>['overview','agenda','clients','monthly'].includes(id));
-  const railGroup2=visibleTabs.filter(([id])=>['team','finance','reports','share','notices'].includes(id));
+  const railGroup2=visibleTabs.filter(([id])=>['team','finance','reports','share','partner','notices'].includes(id));
   const railGroup3=visibleTabs.filter(([id])=>['settings'].includes(id));
 
   // Real 6-day activity bars from dashAppointments (zero mock data)
@@ -1633,7 +1653,11 @@ export default function Dashboard(){
             </div>
           )}
 
-          {tab==='settings'&&data.shop.active&&(
+          {tab==='partner'&&role==='owner'&&isPartner&&!cfg.hidePartnerTab&&(
+            <PartnerPanel call={call} onCopy={copy}/>
+          )}
+
+          {tab==='settings'&&data.shop.active&&!showAutopilotStep&&(
             <SettingsHub
               shop={data.shop as any}
               cfg={{
@@ -1654,7 +1678,9 @@ export default function Dashboard(){
               setShopName={(v)=>{N(v);setSettingsDirty(true);}}
               services={data.services as any}
               professionals={data.professionals as any}
+              appointments={data.appointments as any}
               identity={identity}
+              isPartner={isPartner}
               dirty={settingsDirty}
               saving={busy}
               onSaveSettings={async()=>{const ok=await saveSettings(false,step);if(ok)setSettingsDirty(false);return ok;}}
@@ -1663,6 +1689,8 @@ export default function Dashboard(){
               onOpenEditService={(svc)=>M({type:'service',item:svc})}
               onToggleService={async(svc)=>{await mutate('service',{id:svc.id,name:svc.name,price:svc.price,duration:svc.duration,active:!svc.active},false);}}
               onGoToEmployees={()=>T('team')}
+              onReloadWorkspace={load}
+              onGoToAgendaDay={(d)=>{D(d);T('agenda');}}
               showWhatsappShortcutAlert={showWhatsappShortcutNotice}
               onOpenWhatsappTutorial={()=>T('share')}
               onMarkWhatsappShortcutDone={markWhatsappShortcutDone}
@@ -1942,6 +1970,41 @@ export default function Dashboard(){
               <span>Mais</span>
             </button>
           </nav>
+
+      {holidayConfirm&&(()=>{
+        const affected=data.appointments.filter(a=>a.status==='booked'&&localDay(a.starts)===holidayConfirm.date&&(role!=='owner'?a.professional===identity.id:true));
+        return (
+          <div className="overlay" onClick={()=>setHolidayConfirm(null)}>
+            <section className="modal" role="dialog" aria-modal="true" aria-label="Aviso de clientes no feriado" onClick={e=>e.stopPropagation()}>
+              <div className="split">
+                <h2>Atenção: clientes marcados neste feriado</h2>
+                <button type="button" className="close" aria-label="Fechar" onClick={()=>setHolidayConfirm(null)}>×</button>
+              </div>
+              <p>
+                Existem <strong>{holidayConfirm.conflicts}</strong> atendimento(s) já agendado(s) em{' '}
+                <strong>{holidayConfirm.date.split('-').reverse().join('/')}</strong>:
+              </p>
+              {affected.length>0&&(
+                <ul style={{margin:'8px 0 12px 18px',fontSize:13}}>
+                  {affected.slice(0,8).map(a=>(
+                    <li key={a.id}>{client(a.client)} · {at(a.starts)}</li>
+                  ))}
+                </ul>
+              )}
+              <p className="kr-sub">
+                Se confirmar, novos clientes não conseguirão agendar nesse feriado e você precisará entrar na Agenda do dia para se organizar com esses clientes.
+              </p>
+              <div className="actions">
+                <button type="button" className="btn" onClick={()=>setHolidayConfirm(null)}>Voltar</button>
+                <button type="button" className="btn" onClick={()=>{const d=holidayConfirm.date;setHolidayConfirm(null);D(d);T('agenda');}}>Abrir Agenda do dia</button>
+                <button type="button" className="btn primary" disabled={busy} onClick={()=>void decideHoliday(holidayConfirm.date,'closed',true)}>
+                  OK, não vou trabalhar
+                </button>
+              </div>
+            </section>
+          </div>
+        );
+      })()}
 
       {tour>=0&&(
         <div className="overlay">

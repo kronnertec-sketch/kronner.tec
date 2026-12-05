@@ -45,7 +45,7 @@ export default function Subscription(){
        setIsTestAccount(true);
        setActive(true);
        setCount(result.extras||0);
-       setMessage('Conta de testes autorizada · Acesso liberado sem cobrança.');
+       setMessage(result.isPartnerAccount?'Parceiro Oficial Kronner · Acesso vitalício liberado sem cobrança.':'Conta de testes autorizada · Acesso liberado sem cobrança.');
        return;
      }
      if(action==='status'){

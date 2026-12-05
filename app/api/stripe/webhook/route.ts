@@ -1,5 +1,6 @@
 import Stripe from 'stripe';
 import { syncShopSubscription } from '@/lib/server-billing-sync';
+import { getAdminSupabase } from '@/lib/server-push';
 
 export const dynamic = 'force-dynamic';
 
@@ -200,6 +201,38 @@ export async function POST(request: Request) {
               : session.subscription.id;
           const sub = await stripe.subscriptions.retrieve(subId);
           await syncFromSubscription(stripe, sub, event.created);
+        }
+        break;
+      }
+      case 'invoice.paid':
+      case 'invoice.payment_succeeded': {
+        const invoice = event.data.object as Stripe.Invoice;
+        const customerId =
+          typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id ?? null;
+        if (customerId && typeof invoice.amount_paid === 'number' && invoice.amount_paid > 0) {
+          let seatLimit = 1;
+          const subRef = invoice.parent?.subscription_details?.subscription;
+          if (subRef) {
+            const subId = typeof subRef === 'string' ? subRef : subRef.id;
+            const sub = await stripe.subscriptions.retrieve(subId).catch(() => null);
+            if (sub) {
+              const { seatPrice } = await resolvePrices(stripe);
+              const seatItem = sub.items.data.find(item => item.price.id === seatPrice);
+              seatLimit = 1 + (seatItem?.quantity ?? 0);
+              await syncFromSubscription(stripe, sub, event.created);
+            }
+          }
+          const admin = getAdminSupabase();
+          if (admin) {
+            const paidAtUnix = invoice.status_transitions?.paid_at ?? invoice.created;
+            await admin.rpc('kroner_record_partner_commission', {
+              p_stripe_customer_id: customerId,
+              p_stripe_invoice_id: invoice.id,
+              p_amount_paid_cents: invoice.amount_paid,
+              p_seat_limit: seatLimit,
+              p_paid_at: new Date(paidAtUnix * 1000).toISOString(),
+            });
+          }
         }
         break;
       }

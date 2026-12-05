@@ -191,12 +191,25 @@ export function EmployeesPanel({ identity, call, onTeamChanged }: EmployeesPanel
     setError('');
     setNotice('');
     try {
-      await call('team:add_vacation', {
+      const res = (await call('team:add_vacation', {
         professional: vacProf,
         start: vacStart,
         end: vacEnd || vacStart,
         reason: vacReason,
-      });
+      })) as { ok?: boolean; needsConfirmation?: boolean; conflicts?: number };
+      if (res?.needsConfirmation) {
+        const proceed = confirm(
+          `Atenção: existem ${res.conflicts || 1} atendimento(s) já agendado(s) nesse período. Deseja marcar a folga/férias mesmo assim e se organizar com esses clientes na Agenda?`
+        );
+        if (!proceed) return;
+        await call('team:add_vacation', {
+          professional: vacProf,
+          start: vacStart,
+          end: vacEnd || vacStart,
+          reason: vacReason,
+          confirm_conflicts: true,
+        });
+      }
       setVacStart('');
       setVacEnd('');
       setNotice('Folga/férias registrada e agenda protegida.');

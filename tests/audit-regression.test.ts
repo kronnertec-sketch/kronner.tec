@@ -309,4 +309,39 @@ test('30-day trial, registered-only client list, and founder platform admin isol
 
   const adminDash = fs.readFileSync(path.join(process.cwd(), 'components/painel/PlatformAdminDashboard.tsx'), 'utf8');
   assert.ok(adminDash.includes('kr-admin-mobile-tabs'), 'Founder console must include mobile tab navigation');
+  assert.ok(adminDash.includes('partner_renew'), 'Founder console must support 12m partner renewal');
+});
+
+test('Affiliates/Partners program & non-blocking vacation/holiday conflict security invariants', () => {
+  const sql = fs.readFileSync(
+    path.join(process.cwd(), 'supabase/migrations/20261205000000_affiliates_partners_and_vacation_conflicts.sql'),
+    'utf8'
+  );
+  const sqlCode = sql.replace(/--.*$/gm, '');
+
+  // Partner tables have RLS & REVOKE ALL
+  for (const tbl of ['kroner_private.partners', 'kroner_private.partner_referrals', 'kroner_private.partner_commissions']) {
+    assert.ok(sqlCode.includes(`alter table ${tbl} enable row level security`), `Missing RLS on ${tbl}`);
+    assert.ok(sqlCode.includes(`revoke all on ${tbl} from public, anon, authenticated`), `Missing REVOKE ALL on ${tbl}`);
+  }
+
+  // Commission recording is service_role-only, idempotent by stripe_invoice_id, capped at 12 payments, 15% (0.15)
+  assert.ok(sqlCode.includes('v_ref.payments_credited >= 12'), 'Must cap partner commissions at 12 payments');
+  assert.ok(sqlCode.includes('on conflict (stripe_invoice_id) do nothing'), 'Must deduplicate commissions by stripe_invoice_id');
+  assert.ok(sqlCode.includes('grant execute on function public.kroner_record_partner_commission(text, text, integer, integer, timestamptz) to service_role'), 'Only service_role may record partner commissions');
+  assert.ok(sqlCode.includes("if p_pass <> '87654321'"), 'Partner 12m renewal password check must run server-side');
+
+  // Every SECURITY DEFINER function pins search_path = ''
+  const fnDecls = sql.match(/create or replace function[\s\S]*?as \$/gi) || [];
+  assert.ok(fnDecls.length >= 7, 'Expected hardened functions in partner migration');
+  for (const decl of fnDecls) {
+    if (/security definer/i.test(decl)) {
+      assert.match(decl, /set search_path\s*(=|to)\s*''/i, `Missing search_path='' in: ${decl.slice(0, 80)}`);
+    }
+  }
+
+  // Stripe webhook credits partner commission only on invoice.paid / invoice.payment_succeeded
+  const webhook = fs.readFileSync(path.join(process.cwd(), 'app/api/stripe/webhook/route.ts'), 'utf8');
+  assert.ok(webhook.includes("case 'invoice.paid':"), 'Webhook must handle invoice.paid');
+  assert.ok(webhook.includes("kroner_record_partner_commission"), 'Webhook must call kroner_record_partner_commission');
 });

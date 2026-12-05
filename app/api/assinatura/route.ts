@@ -105,6 +105,7 @@ export async function POST(request: Request) {
   let localSubStatus: string | null = null;
   let phoneRecorded = false;
   let phoneTrialClaimed = false;
+  let isPartner = false;
 
   const ctxRes = await api.rpc('kroner_billing_context');
   if (!ctxRes.error && ctxRes.data && typeof ctxRes.data === 'object') {
@@ -116,6 +117,7 @@ export async function POST(request: Request) {
       localSubStatus?: unknown;
       phoneRecorded?: unknown;
       phoneTrialClaimed?: unknown;
+      isPartner?: unknown;
     };
     if (typeof ctx.shop === 'string') shop = ctx.shop;
     if (typeof ctx.stripeCustomerId === 'string' && ctx.stripeCustomerId.startsWith('cus_')) {
@@ -136,6 +138,9 @@ export async function POST(request: Request) {
     if (ctx.phoneTrialClaimed === true) {
       phoneTrialClaimed = true;
     }
+    if (ctx.isPartner === true) {
+      isPartner = true;
+    }
   } else {
     const ownerRes = await api.rpc('kroner_billing_owner');
     if (ownerRes.error) return reply({ error: 'Não foi possível validar o titular da barbearia.' }, 503);
@@ -150,20 +155,21 @@ export async function POST(request: Request) {
     return reply({ error: 'Muitas consultas de assinatura. Aguarde um minuto.' }, 429);
   }
 
-  // Opcional: bypass de testes SOMENTE após validação criptográfica do titular e via env server-side
-  if (isAllowlistedTestShop(shop)) {
+  // Opcional: bypass de testes ou conta de Parceiro Oficial (vitalício sem cobrança)
+  if (isPartner || isAllowlistedTestShop(shop)) {
     if (body.action === 'status') {
       return reply({
         status: 'active',
         extras: 99,
         trialEnd: null,
         isTestAccount: true,
+        isPartnerAccount: isPartner,
       });
     }
     if (body.action === 'cadeiras') {
-      return reply({ ok: true, isTestAccount: true });
+      return reply({ ok: true, isTestAccount: true, isPartnerAccount: isPartner });
     }
-    return reply({ url: origin + '/painel', isTestAccount: true });
+    return reply({ url: origin + '/painel', isTestAccount: true, isPartnerAccount: isPartner });
   }
 
   const key = process.env.STRIPE_SECRET_KEY?.trim();
