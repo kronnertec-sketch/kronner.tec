@@ -339,7 +339,7 @@ begin
     '        raise exception ''Informe nome e e-mail válido do parceiro.'';' || chr(10) ||
     '      end if;' || chr(10) ||
     '      if p_pct < 0 or p_pct > 100 then' || chr(10) ||
-    '        raise exception ''Informe uma comissão válida entre 0% e 100%.'';' || chr(10) ||
+    '        raise exception ''Informe uma comissão válida entre 0%% e 100%%.'';' || chr(10) ||
     '      end if;'
   );
 
@@ -361,7 +361,7 @@ begin
       '      p_pct numeric(5,2) := (payload->>''commission_pct'')::numeric;' || chr(10) ||
       '    begin' || chr(10) ||
       '      if p_pct is null or p_pct < 0 or p_pct > 100 then' || chr(10) ||
-      '        raise exception ''Informe uma comissão válida entre 0% e 100%.'';' || chr(10) ||
+      '        raise exception ''Informe uma comissão válida entre 0%% e 100%%.'';' || chr(10) ||
       '      end if;' || chr(10) ||
       '      update kroner_private.partners set commission_pct = p_pct, updated_at = now() where id = p_id;' || chr(10) ||
       '      if not found then raise exception ''Parceiro não encontrado.''; end if;' || chr(10) ||
@@ -405,7 +405,7 @@ begin
   if position('churnAndBilling' in fn_body) = 0 then
     fn_body := regexp_replace(
       fn_body,
-      '''health'', jsonb_build_object\(',
+      '''health'',\s*health_json',
       '''churnAndBilling'', jsonb_build_object(' || chr(10) ||
       '      ''totalPaidInvoices'', (select count(*)::int from kroner_private.billing_events where event_kind = ''invoice_paid''),' || chr(10) ||
       '      ''totalPaidCents'', coalesce((select sum(amount_cents)::bigint from kroner_private.billing_events where event_kind = ''invoice_paid''), 0),' || chr(10) ||
@@ -418,7 +418,7 @@ begin
       '      ''churnReasons'', coalesce((select jsonb_agg(jsonb_build_object(''code'', r.code, ''label'', r.label, ''count'', r.cnt) order by r.cnt desc) from (select coalesce(nullif(reason_code, ''''), event_kind) as code, max(coalesce(nullif(reason_label, ''''), event_kind)) as label, count(*)::int as cnt from kroner_private.billing_events where event_kind <> ''invoice_paid'' group by 1) r), ''[]''::jsonb),' || chr(10) ||
       '      ''recentEvents'', coalesce((select jsonb_agg(jsonb_build_object(''id'', e.id, ''shopName'', coalesce(sh.name, ''Barbearia removida''), ''eventKind'', e.event_kind, ''reasonCode'', e.reason_code, ''reasonLabel'', e.reason_label, ''amountCents'', e.amount_cents, ''createdAt'', e.created_at) order by e.created_at desc) from (select * from kroner_private.billing_events order by created_at desc limit 25) e left join kroner_private.shops sh on sh.id = e.shop), ''[]''::jsonb)' || chr(10) ||
       '    ),' || chr(10) ||
-      '    ''health'', jsonb_build_object('
+      '    ''health'', health_json'
     );
   end if;
 
