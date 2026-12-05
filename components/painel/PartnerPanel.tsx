@@ -20,6 +20,7 @@ type PartnerOverview = {
     name: string;
     email: string;
     code: string;
+    commissionPct?: number;
     validFrom: string;
     validUntil: string;
     linkValidNow: boolean;
@@ -130,6 +131,7 @@ export function PartnerPanel({ call, onCopy }: Props) {
   if (!data) return null;
 
   const { partner, summary, referrals, commissions } = data;
+  const pct = partner.commissionPct ?? 15;
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kronnertec.com.br';
   const referralUrl = `${origin}/?ref=${encodeURIComponent(partner.code)}`;
 
@@ -139,7 +141,7 @@ export function PartnerPanel({ call, onCopy }: Props) {
         <div>
           <h2>Painel do Parceiro · {partner.name}</h2>
           <p className="kr-sub">
-            Você ganha <strong>15%</strong> sobre cada pagamento confirmado na Stripe das barbearias indicadas por até{' '}
+            Você ganha <strong>{pct}%</strong> sobre cada pagamento confirmado na Stripe das barbearias indicadas por até{' '}
             <strong>12 pagamentos</strong> por cliente (inclusive cadeiras extras adicionadas ao plano).
           </p>
         </div>
@@ -154,9 +156,9 @@ export function PartnerPanel({ call, onCopy }: Props) {
           <div>
             <h3><Link2 size={16} style={{ verticalAlign: 'middle', marginRight: 6 }} /> Seu link exclusivo de divulgação</h3>
             <p className="kr-sub" style={{ margin: '4px 0 0' }}>
-              Vigência do link: <strong>{fmtDate(partner.validFrom)}</strong> até <strong>{fmtDate(partner.validUntil)}</strong> ·{' '}
+              Vigência do link para novas indicações: <strong>{fmtDate(partner.validFrom)}</strong> até <strong>{fmtDate(partner.validUntil)}</strong> ·{' '}
               <span className={`kr-tag ${partner.linkValidNow ? 'emerald' : 'warn'}`}>
-                {partner.linkValidNow ? 'Link ativo' : 'Aguardando vigência / expirado'}
+                {partner.linkValidNow ? 'Link ativo' : 'Link encerrado (clientes já indicados continuam até 12x)'}
               </span>
             </p>
           </div>
@@ -215,8 +217,8 @@ export function PartnerPanel({ call, onCopy }: Props) {
         <section className="kr-bento-card">
           <div className="kr-bento-head">
             <div>
-              <h2>A receber (15%)</h2>
-              <small>Próximo repasse: {fmtDate(summary.nextPayoutDate)}</small>
+              <h2>A receber ({pct}%)</h2>
+              <small>Próximo repasse (pagamento externo): {fmtDate(summary.nextPayoutDate)}</small>
             </div>
             <Wallet size={18} />
           </div>

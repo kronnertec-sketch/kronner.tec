@@ -93,6 +93,42 @@ function isStripeNotFound(err: unknown): boolean {
   return e.statusCode === 404 || e.code === 'resource_missing';
 }
 
+function cancellationReasonLabel(reason?: string | null, feedback?: string | null): { code: string; label: string } {
+  if (reason === 'payment_failed') return { code: 'payment_failed', label: 'Cancelada por falha de pagamento / cartão' };
+  if (reason === 'payment_disputed') return { code: 'payment_disputed', label: 'Cancelada por contestação (chargeback)' };
+  if (feedback === 'too_expensive') return { code: 'too_expensive', label: 'Cancelamento: achou caro' };
+  if (feedback === 'unused') return { code: 'unused', label: 'Cancelamento: não estava usando' };
+  if (feedback === 'switched_service') return { code: 'switched_service', label: 'Cancelamento: trocou de sistema' };
+  if (feedback === 'missing_features') return { code: 'missing_features', label: 'Cancelamento: faltou recurso' };
+  return { code: reason || 'cancellation_requested', label: 'Cancelamento solicitado pelo cliente' };
+}
+
+async function recordBillingEvent(params: {
+  stripeEventId: string;
+  eventKind: 'invoice_paid' | 'payment_failed' | 'subscription_canceled' | 'refund' | 'dispute';
+  customerId?: string | null;
+  shopId?: string | null;
+  reasonCode?: string;
+  reasonLabel?: string;
+  amountCents?: number;
+  occurredAtUnix?: number;
+}) {
+  const admin = getAdminSupabase();
+  if (!admin) return;
+  await admin
+    .rpc('kroner_record_billing_event', {
+      p_stripe_event_id: params.stripeEventId,
+      p_event_kind: params.eventKind,
+      p_stripe_customer_id: params.customerId ?? null,
+      p_shop_id: params.shopId ?? null,
+      p_reason_code: params.reasonCode ?? '',
+      p_reason_label: params.reasonLabel ?? '',
+      p_amount_cents: params.amountCents ?? 0,
+      p_occurred_at: params.occurredAtUnix ? new Date(params.occurredAtUnix * 1000).toISOString() : new Date().toISOString(),
+    })
+    .then(undefined, () => null);
+}
+
 async function revokeShopFromCustomer(
   stripe: Stripe,
   customerId: string | null,
@@ -187,9 +223,28 @@ export async function POST(request: Request) {
   try {
     switch (event.type) {
       case 'customer.subscription.created':
-      case 'customer.subscription.updated':
-      case 'customer.subscription.deleted': {
+      case 'customer.subscription.updated': {
         await syncFromSubscription(stripe, event.data.object as Stripe.Subscription, event.created);
+        break;
+      }
+      case 'customer.subscription.deleted': {
+        const sub = event.data.object as Stripe.Subscription;
+        await syncFromSubscription(stripe, sub, event.created);
+        const customerId = typeof sub.customer === 'string' ? sub.customer : sub.customer?.id ?? null;
+        const shopId = await resolveShopId(stripe, sub).catch(() => null);
+        const info = cancellationReasonLabel(
+          sub.cancellation_details?.reason,
+          sub.cancellation_details?.feedback
+        );
+        await recordBillingEvent({
+          stripeEventId: event.id,
+          eventKind: 'subscription_canceled',
+          customerId,
+          shopId,
+          reasonCode: info.code,
+          reasonLabel: info.label,
+          occurredAtUnix: event.created,
+        });
         break;
       }
       case 'checkout.session.completed': {
@@ -233,33 +288,65 @@ export async function POST(request: Request) {
               p_paid_at: new Date(paidAtUnix * 1000).toISOString(),
             });
           }
+          await recordBillingEvent({
+            stripeEventId: event.id,
+            eventKind: 'invoice_paid',
+            customerId,
+            reasonCode: 'invoice_paid',
+            reasonLabel: 'Fatura paga com sucesso',
+            amountCents: invoice.amount_paid,
+            occurredAtUnix: invoice.status_transitions?.paid_at ?? event.created,
+          });
         }
         break;
       }
       case 'invoice.payment_failed': {
         const invoice = event.data.object as Stripe.Invoice;
+        const customerId =
+          typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id ?? null;
         const subRef = invoice.parent?.subscription_details?.subscription;
         if (subRef) {
           const subId = typeof subRef === 'string' ? subRef : subRef.id;
           const sub = await stripe.subscriptions.retrieve(subId);
           await syncFromSubscription(stripe, sub, event.created);
         }
+        const errCode = invoice.last_finalization_error?.code || 'card_payment_failed';
+        const errMsg = invoice.last_finalization_error?.message;
+        await recordBillingEvent({
+          stripeEventId: event.id,
+          eventKind: 'payment_failed',
+          customerId,
+          reasonCode: errCode,
+          reasonLabel: errMsg ? `Erro no cartão: ${errMsg}` : 'Erro no processamento do cartão / cobrança recusada',
+          amountCents: invoice.amount_due ?? 0,
+          occurredAtUnix: event.created,
+        });
         break;
       }
       case 'charge.refunded': {
         const charge = event.data.object as Stripe.Charge;
+        const customerId =
+          typeof charge.customer === 'string' ? charge.customer : charge.customer?.id ?? null;
         // Full refund revokes entitlement and cancels any active Kronner subscription for the customer
         if (charge.refunded === true) {
-          const customerId =
-            typeof charge.customer === 'string' ? charge.customer : charge.customer?.id ?? null;
           await revokeShopFromCustomer(stripe, customerId, 'refunded', event.created);
         }
+        await recordBillingEvent({
+          stripeEventId: event.id,
+          eventKind: 'refund',
+          customerId,
+          reasonCode: 'refund_requested',
+          reasonLabel: charge.refunded ? 'Pedido de estorno (reembolso total)' : 'Reembolso parcial emitido',
+          amountCents: charge.amount_refunded ?? charge.amount ?? 0,
+          occurredAtUnix: event.created,
+        });
         break;
       }
       case 'charge.dispute.created':
       case 'charge.dispute.funds_withdrawn': {
         const dispute = event.data.object as Stripe.Dispute;
         const chargeId = typeof dispute.charge === 'string' ? dispute.charge : dispute.charge?.id;
+        let customerId: string | null = null;
         if (chargeId) {
           let charge: Stripe.Charge | null = null;
           try {
@@ -267,13 +354,22 @@ export async function POST(request: Request) {
           } catch (err) {
             if (!isStripeNotFound(err)) throw err;
           }
-          const customerId = !charge?.customer
+          customerId = !charge?.customer
             ? null
             : typeof charge.customer === 'string'
               ? charge.customer
               : charge.customer.id;
           await revokeShopFromCustomer(stripe, customerId, 'disputed', event.created);
         }
+        await recordBillingEvent({
+          stripeEventId: event.id,
+          eventKind: 'dispute',
+          customerId,
+          reasonCode: dispute.reason || 'dispute_opened',
+          reasonLabel: `Contestação / Chargeback (${dispute.reason || 'disputa aberta'})`,
+          amountCents: dispute.amount ?? 0,
+          occurredAtUnix: event.created,
+        });
         break;
       }
       default:

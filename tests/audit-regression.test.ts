@@ -345,3 +345,33 @@ test('Affiliates/Partners program & non-blocking vacation/holiday conflict secur
   assert.ok(webhook.includes("case 'invoice.paid':"), 'Webhook must handle invoice.paid');
   assert.ok(webhook.includes("kroner_record_partner_commission"), 'Webhook must call kroner_record_partner_commission');
 });
+
+test('Partner configurable commission %, CAC evolution & Stripe churn/billing reason invariants', () => {
+  const sql = fs.readFileSync(
+    path.join(process.cwd(), 'supabase/migrations/20261205010000_partner_commission_pct_cac_and_churn_reasons.sql'),
+    'utf8'
+  );
+  const sqlCode = sql.replace(/--.*$/gm, '');
+
+  assert.ok(sqlCode.includes('alter table kroner_private.billing_events enable row level security'), 'Missing RLS on billing_events');
+  assert.ok(sqlCode.includes('revoke all on kroner_private.billing_events from public, anon, authenticated'), 'Missing REVOKE ALL on billing_events');
+  assert.ok(sqlCode.includes('grant execute on function public.kroner_record_billing_event(text, text, text, uuid, text, text, integer, timestamptz) to service_role'), 'Only service_role may record billing events');
+  assert.ok(sqlCode.includes('add column if not exists commission_pct numeric(5,2)'), 'Partner commission_pct column must be configurable');
+  assert.ok(sqlCode.includes('partner_update_commission'), 'Admin RPC must support partner_update_commission');
+  assert.ok(sqlCode.includes('churnAndBilling'), 'Admin overview must expose churnAndBilling analytics');
+  assert.ok(sqlCode.includes('post12mRetainedShops'), 'Partner overview must expose post-12m retained shops for CAC');
+
+  const fnDecls = sql.match(/create or replace function[\s\S]*?as \$/gi) || [];
+  assert.ok(fnDecls.length >= 3, 'Expected hardened functions in CAC/churn migration');
+  for (const decl of fnDecls) {
+    if (/security definer/i.test(decl)) {
+      assert.match(decl, /set search_path\s*(=|to)\s*''/i, `Missing search_path='' in: ${decl.slice(0, 80)}`);
+    }
+  }
+
+  const webhook = fs.readFileSync(path.join(process.cwd(), 'app/api/stripe/webhook/route.ts'), 'utf8');
+  assert.ok(webhook.includes('kroner_record_billing_event'), 'Webhook must record billing/churn events');
+  assert.ok(webhook.includes("eventKind: 'payment_failed'"), 'Webhook must record card/payment failures');
+  assert.ok(webhook.includes("eventKind: 'subscription_canceled'"), 'Webhook must record cancellation reasons');
+  assert.ok(webhook.includes("eventKind: 'refund'"), 'Webhook must record refunds');
+});

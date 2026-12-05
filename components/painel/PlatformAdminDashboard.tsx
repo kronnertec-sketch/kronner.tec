@@ -114,11 +114,41 @@ type AdminHealth = {
   unpaidOverdueChargesAllShops: number;
 };
 
+type AdminChurnReason = {
+  code: string;
+  label: string;
+  count: number;
+};
+
+type AdminBillingEvent = {
+  id: number;
+  shopName: string;
+  eventKind: string;
+  reasonCode: string;
+  reasonLabel: string;
+  amountCents: number;
+  createdAt: string;
+};
+
+type AdminChurnAndBilling = {
+  totalPaidInvoices: number;
+  totalPaidCents: number;
+  totalFailedPayments: number;
+  totalRefunds: number;
+  totalRefundedCents: number;
+  totalDisputes: number;
+  totalCancellations: number;
+  refundRatePct: number;
+  churnReasons: AdminChurnReason[];
+  recentEvents: AdminBillingEvent[];
+};
+
 type AdminOverview = {
   generatedAt: string;
   windowDays: number;
   kpis: AdminKpis;
   rates: AdminRates;
+  churnAndBilling?: AdminChurnAndBilling;
   cohorts: AdminCohort[];
   shops: AdminShop[];
   logs: AdminLog[];
@@ -148,6 +178,11 @@ type PartnersOverview = {
     totalPendingCents: number;
     totalPaidCents: number;
     nextPayoutDate: string;
+    platformMrrCents?: number;
+    totalPlatformPayingShops?: number;
+    activePartnerCommissionMonthlyCents?: number;
+    within12mPayingShops?: number;
+    post12mRetainedShops?: number;
   };
   partners: Array<{
     id: string;
@@ -155,6 +190,7 @@ type PartnersOverview = {
     email: string;
     phone: string;
     code: string;
+    commissionPct?: number;
     validFrom: string;
     validUntil: string;
     active: boolean;
@@ -166,6 +202,7 @@ type PartnersOverview = {
     paying: number;
     churned: number;
     returned: number;
+    post12m?: number;
     revenueGeneratedCents: number;
     pendingCents: number;
     paidCents: number;
@@ -243,11 +280,15 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
     email: '',
     phone: '',
     code: '',
+    commission_pct: '15',
     valid_from: new Date().toISOString().slice(0, 10),
     notes: '',
   });
   const [renewTarget, setRenewTarget] = useState<{ id: string; name: string } | null>(null);
   const [renewPass, setRenewPass] = useState('');
+  const [editPctTarget, setEditPctTarget] = useState<{ id: string; name: string; pct: string } | null>(null);
+  const [pgTarget, setPgTarget] = useState<{ id: string; name: string; pendingCents: number } | null>(null);
+  const [pgNote, setPgNote] = useState('Repasse semestral efetuado via Pix/contrato');
 
   const fetchOverview = useCallback(
     async (days = windowDays) => {
@@ -275,12 +316,16 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
     setError('');
     setPartnerMsg('');
     try {
-      const res = await call('admin:partner_create', newPartner);
+      const res = await call('admin:partner_create', {
+        ...newPartner,
+        commission_pct: Number(newPartner.commission_pct || 15),
+      });
       setNewPartner({
         name: '',
         email: '',
         phone: '',
         code: '',
+        commission_pct: '15',
         valid_from: new Date().toISOString().slice(0, 10),
         notes: '',
       });
@@ -312,16 +357,46 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
     }
   }
 
-  async function handleMarkPartnerPaid(id: string, name: string) {
-    if (!confirm(`Confirmar pagamento de todas as comissões pendentes de ${name}?`)) return;
+  async function handleConfirmPgPartner(e: React.FormEvent) {
+    e.preventDefault();
+    if (!pgTarget) return;
     setPartnerBusy(true);
     setError('');
+    setPartnerMsg('');
     try {
-      const res = await call('admin:partner_mark_paid', { id });
-      setPartnerMsg(`Repasse registrado para ${name} (${res.paidCount} lançamento(s) marcado(s) como pago).`);
+      const res = await call('admin:partner_mark_paid', {
+        id: pgTarget.id,
+        note: pgNote.trim() || 'Repasse semestral efetuado',
+      });
+      setPartnerMsg(
+        `PG confirmado para ${pgTarget.name} (${res.paidCount} lançamento(s) marcado(s) como pago).`
+      );
+      setPgTarget(null);
       await fetchOverview(windowDays);
     } catch (err) {
-      setError((err as Error).message || 'Erro ao registrar repasse.');
+      setError((err as Error).message || 'Erro ao registrar pagamento (PG).');
+    } finally {
+      setPartnerBusy(false);
+    }
+  }
+
+  async function handleUpdatePartnerCommission(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editPctTarget) return;
+    setPartnerBusy(true);
+    setError('');
+    setPartnerMsg('');
+    try {
+      const pctNum = Number(editPctTarget.pct);
+      await call('admin:partner_update_commission', {
+        id: editPctTarget.id,
+        commission_pct: pctNum,
+      });
+      setPartnerMsg(`Comissão de ${editPctTarget.name} atualizada para ${pctNum}% nas próximas faturas.`);
+      setEditPctTarget(null);
+      await fetchOverview(windowDays);
+    } catch (err) {
+      setError((err as Error).message || 'Erro ao atualizar comissão.');
     } finally {
       setPartnerBusy(false);
     }
@@ -708,6 +783,67 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
                 </div>
               </section>
             </div>
+
+            {/* Churn, Refund Rate & Stripe Failure Reasons */}
+            {overview.churnAndBilling && (
+              <section className="card kr-list-card" style={{ marginTop: 16 }}>
+                <div className="kr-card-head">
+                  <h3><AlertTriangle size={17} /> Saúde de Cobrança, Churn e Motivos de Saída (Stripe)</h3>
+                </div>
+                <p className="kr-sub" style={{ marginBottom: 12 }}>
+                  Acompanhamento geral de reembolsos, falhas de cartão, cancelamentos e contestações registrados pela Stripe.
+                </p>
+                <div className="kr-bento" style={{ marginBottom: 14 }}>
+                  <div className="kr-bento-card">
+                    <small>Taxa de Reembolso</small>
+                    <strong style={{ fontSize: '1.5rem' }}>{overview.churnAndBilling.refundRatePct}%</strong>
+                    <div className="kr-sub">
+                      {overview.churnAndBilling.totalRefunds} estorno(s) · {money(overview.churnAndBilling.totalRefundedCents)}
+                    </div>
+                  </div>
+                  <div className="kr-bento-card">
+                    <small>Falhas de Cartão</small>
+                    <strong style={{ fontSize: '1.5rem' }}>{overview.churnAndBilling.totalFailedPayments}</strong>
+                    <div className="kr-sub">cobranças recusadas pela operadora</div>
+                  </div>
+                  <div className="kr-bento-card">
+                    <small>Cancelamentos</small>
+                    <strong style={{ fontSize: '1.5rem' }}>{overview.churnAndBilling.totalCancellations}</strong>
+                    <div className="kr-sub">assinaturas encerradas</div>
+                  </div>
+                  <div className="kr-bento-card">
+                    <small>Contestações (Chargeback)</small>
+                    <strong style={{ fontSize: '1.5rem' }}>{overview.churnAndBilling.totalDisputes}</strong>
+                    <div className="kr-sub">disputas abertas</div>
+                  </div>
+                </div>
+
+                {overview.churnAndBilling.churnReasons.length > 0 ? (
+                  <div className="kr-table-wrap">
+                    <table className="kr-table">
+                      <thead>
+                        <tr>
+                          <th>Principal motivo de saída / falha</th>
+                          <th>Código técnico</th>
+                          <th className="num">Ocorrências</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {overview.churnAndBilling.churnReasons.map(reason => (
+                          <tr key={reason.code + reason.label}>
+                            <td><strong>{reason.label}</strong></td>
+                            <td className="mono">{reason.code}</td>
+                            <td className="num"><span className="kr-tag warn">{reason.count}</span></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="empty-state">Nenhuma falha de cartão, cancelamento ou estorno registrado desde o início da produção.</p>
+                )}
+              </section>
+            )}
           </div>
         )}
 
@@ -905,62 +1041,111 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
               </div>
             )}
 
-            {partnersData && (
-              <div className="kr-bento" style={{ marginBottom: 16 }}>
-                <section className="kr-bento-card">
-                  <div className="kr-bento-head">
-                    <div>
-                      <h2>Parceiros cadastrados</h2>
-                      <small>Links ativos dentro da validade de 12 meses</small>
-                    </div>
-                  </div>
-                  <strong style={{ fontSize: '1.9rem' }}>{partnersData.totals.totalPartners}</strong>
-                  <div className="kr-sub" style={{ marginTop: 4 }}>
-                    <strong>{partnersData.totals.activeLinks}</strong> link(s) válido(s) agora ·{' '}
-                    <strong>{partnersData.totals.totalClicks}</strong> cliques totais
-                  </div>
-                </section>
+            {partnersData && (() => {
+              const t = partnersData.totals;
+              const platformMrr = t.platformMrrCents ?? 0;
+              const partnerMonthlyComm = t.activePartnerCommissionMonthlyCents ?? 0;
+              const effectiveCacPct =
+                platformMrr > 0 ? Math.round((partnerMonthlyComm / platformMrr) * 1000) / 10 : 0;
+              const freedCacPct = Math.max(0, Math.round((15 - effectiveCacPct) * 10) / 10);
+              const totalPayingPlatform = t.totalPlatformPayingShops ?? 0;
+              const partnerSharePct =
+                totalPayingPlatform > 0
+                  ? Math.round((t.payingReferrals / totalPayingPlatform) * 1000) / 10
+                  : 0;
+              const partnerChurnPct =
+                t.payingReferrals + t.churnedReferrals > 0
+                  ? Math.round((t.churnedReferrals / (t.payingReferrals + t.churnedReferrals)) * 1000) / 10
+                  : 0;
 
-                <section className="kr-bento-card">
-                  <div className="kr-bento-head">
-                    <div>
-                      <h2>Clientes gerados p/ Kronner</h2>
-                      <small>Conversão e retenção do canal de afiliados</small>
-                    </div>
-                  </div>
-                  <strong style={{ fontSize: '1.9rem' }}>{partnersData.totals.totalReferrals}</strong>
-                  <div className="kr-sub" style={{ marginTop: 4 }}>
-                    <strong>{partnersData.totals.payingReferrals}</strong> pagantes ·{' '}
-                    <strong>{partnersData.totals.trialingReferrals}</strong> em teste 30d
-                  </div>
-                  <div className="kr-tags" style={{ marginTop: 8 }}>
-                    <span className="kr-tag danger">{partnersData.totals.churnedReferrals} cancelaram</span>
-                    {partnersData.totals.returnedReferrals > 0 && (
-                      <span className="kr-tag emerald">{partnersData.totals.returnedReferrals} retornaram</span>
-                    )}
-                  </div>
-                </section>
+              return (
+                <>
+                  <div className="kr-bento" style={{ marginBottom: 16 }}>
+                    <section className="kr-bento-card">
+                      <div className="kr-bento-head">
+                        <div>
+                          <h2>Parceiros cadastrados</h2>
+                          <small>Acesso vitalício para todos · links válidos 12m</small>
+                        </div>
+                      </div>
+                      <strong style={{ fontSize: '1.9rem' }}>{t.totalPartners}</strong>
+                      <div className="kr-sub" style={{ marginTop: 4 }}>
+                        <strong>{t.activeLinks}</strong> link(s) válido(s) agora ·{' '}
+                        <strong>{t.totalClicks}</strong> cliques totais
+                      </div>
+                    </section>
 
-                <section className="kr-bento-card">
-                  <div className="kr-bento-head">
-                    <div>
-                      <h2>Comissões (15% até 12x)</h2>
-                      <small>Próximo repasse: {fmtDate(partnersData.totals.nextPayoutDate)}</small>
-                    </div>
+                    <section className="kr-bento-card">
+                      <div className="kr-bento-head">
+                        <div>
+                          <h2>Clientes gerados p/ Kronner</h2>
+                          <small>{partnerSharePct}% dos pagantes vêm de parceiros</small>
+                        </div>
+                      </div>
+                      <strong style={{ fontSize: '1.9rem' }}>{t.totalReferrals}</strong>
+                      <div className="kr-sub" style={{ marginTop: 4 }}>
+                        <strong>{t.payingReferrals}</strong> pagantes ·{' '}
+                        <strong>{t.trialingReferrals}</strong> em teste 30d
+                      </div>
+                      <div className="kr-tags" style={{ marginTop: 8 }}>
+                        <span className="kr-tag danger">{t.churnedReferrals} saíram ({partnerChurnPct}% churn)</span>
+                        {t.returnedReferrals > 0 && (
+                          <span className="kr-tag emerald">{t.returnedReferrals} retornaram</span>
+                        )}
+                      </div>
+                    </section>
+
+                    <section className="kr-bento-card">
+                      <div className="kr-bento-head">
+                        <div>
+                          <h2>Comissões (PG semestral)</h2>
+                          <small>Próximo repasse externo: {fmtDate(t.nextPayoutDate)}</small>
+                        </div>
+                      </div>
+                      <strong style={{ fontSize: '1.9rem' }}>{money(t.totalPendingCents)}</strong>
+                      <div className="kr-sub" style={{ marginTop: 4 }}>
+                        a pagar · Já pago (PG): <strong>{money(t.totalPaidCents)}</strong> · Receita gerada:{' '}
+                        <strong>{money(t.totalRevenueCents)}</strong>
+                      </div>
+                    </section>
+
+                    <section className="kr-bento-card">
+                      <div className="kr-bento-head">
+                        <div>
+                          <h2>CAC Atual & Margem Pós-12m</h2>
+                          <small>Custo mensal de aquisição sobre o MRR total</small>
+                        </div>
+                      </div>
+                      <strong style={{ fontSize: '1.9rem', color: 'var(--accent, #0d6e52)' }}>
+                        {effectiveCacPct}%
+                      </strong>
+                      <div className="kr-sub" style={{ marginTop: 4 }}>
+                        Comissão ativa: <strong>{money(partnerMonthlyComm)}</strong>/mês sobre{' '}
+                        <strong>{money(platformMrr)}</strong> MRR
+                      </div>
+                      <div className="kr-tags" style={{ marginTop: 8 }}>
+                        <span className="kr-tag emerald">
+                          {t.post12mRetainedShops ?? 0} pós-12m (0% com.)
+                        </span>
+                        <span className="kr-tag neutral">
+                          {t.within12mPayingShops ?? 0} dentro dos 12m
+                        </span>
+                        {platformMrr > 0 && (
+                          <span className="kr-tag emerald">
+                            +{freedCacPct}% livre p/ eventos/mentorias
+                          </span>
+                        )}
+                      </div>
+                    </section>
                   </div>
-                  <strong style={{ fontSize: '1.9rem' }}>{money(partnersData.totals.totalPendingCents)}</strong>
-                  <div className="kr-sub" style={{ marginTop: 4 }}>
-                    a pagar · Já pago: <strong>{money(partnersData.totals.totalPaidCents)}</strong> · Receita Kronner:{' '}
-                    <strong>{money(partnersData.totals.totalRevenueCents)}</strong>
-                  </div>
-                </section>
-              </div>
-            )}
+                </>
+              );
+            })()}
 
             <section className="card kr-form-card" style={{ marginBottom: 16 }}>
               <h3>Cadastrar novo parceiro (acesso vitalício + link 12 meses)</h3>
               <p className="kr-sub" style={{ marginBottom: 12 }}>
-                O e-mail cadastrado entra na Kronner com acesso vitalício gratuito, recebe a aba Parceiro e gera comissões de 15% por até 12 pagamentos de cada barbearia indicada.
+                O e-mail cadastrado entra na Kronner com acesso vitalício gratuito (mesmo após o link expirar) e recebe a comissão configurada por até 12 pagamentos de cada barbearia indicada.
               </p>
               <form onSubmit={handleCreatePartner}>
                 <div className="form-grid">
@@ -990,6 +1175,17 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
                       onChange={e => setNewPartner({ ...newPartner, phone: e.target.value })}
                     />
                   </label>
+                  <label>Comissão (%) *
+                    <input
+                      required
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={newPartner.commission_pct}
+                      onChange={e => setNewPartner({ ...newPartner, commission_pct: e.target.value })}
+                    />
+                  </label>
                   <label>Código do link (opcional)
                     <input
                       placeholder="Ex.: joao15 (automático se vazio)"
@@ -1005,9 +1201,9 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
                       onChange={e => setNewPartner({ ...newPartner, valid_from: e.target.value })}
                     />
                   </label>
-                  <label>Observação (opcional)
+                  <label>Observação / Contrato (opcional)
                     <input
-                      placeholder="Ex.: Contrato 1 ano Instagram"
+                      placeholder="Ex.: Instagram 15% ou Evento Mentoria 25%"
                       value={newPartner.notes}
                       onChange={e => setNewPartner({ ...newPartner, notes: e.target.value })}
                     />
@@ -1031,10 +1227,10 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
                     <thead>
                       <tr>
                         <th>Parceiro / Link</th>
-                        <th>Vigência (12 meses)</th>
+                        <th>Vigência & Comissão</th>
                         <th>Cliques → Clientes</th>
                         <th className="num">Receita Kronner</th>
-                        <th className="num">A pagar / Pago</th>
+                        <th className="num">A pagar / Pago (PG)</th>
                         <th className="num">Ações</th>
                       </tr>
                     </thead>
@@ -1042,6 +1238,7 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
                       {partnersData.partners.map(pt => {
                         const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kronnertec.com.br';
                         const refLink = `${origin}/?ref=${encodeURIComponent(pt.code)}`;
+                        const pct = pt.commissionPct ?? 15;
                         return (
                           <tr key={pt.id}>
                             <td>
@@ -1062,16 +1259,20 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
                             </td>
                             <td>
                               <span className={`kr-tag ${pt.linkValidNow ? 'emerald' : pt.active ? 'warn' : 'danger'}`}>
-                                {pt.linkValidNow ? 'Link ativo' : pt.active ? 'Fora da vigência' : 'Pausado'}
+                                {pt.linkValidNow
+                                  ? 'Vitalício · Link ativo'
+                                  : pt.active
+                                    ? 'Vitalício · Link expirado (atuais até 12x)'
+                                    : 'Pausado'}
                               </span>
                               <div className="kr-cell-sub">
-                                De {fmtDate(pt.validFrom)} até {fmtDate(pt.validUntil)}
+                                Comissão: <strong>{pct}%</strong> · {fmtDate(pt.validFrom)} até {fmtDate(pt.validUntil)}
                               </div>
                             </td>
                             <td>
                               <strong>{pt.linkClicks}</strong> cliques · <strong>{pt.signups}</strong> lojas
                               <div className="kr-cell-sub">
-                                {pt.paying} pagantes · {pt.trials} teste · {pt.churned} cancel. · {pt.returned} retorn.
+                                {pt.paying} pagantes · {pt.trials} teste · {pt.churned} cancel. · {pt.post12m ?? 0} pós-12m
                               </div>
                             </td>
                             <td className="num mono">
@@ -1081,10 +1282,18 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
                               <strong style={{ color: pt.pendingCents > 0 ? 'var(--accent, #0d6e52)' : undefined }}>
                                 {money(pt.pendingCents)}
                               </strong>
-                              <div className="kr-cell-sub">Pago: {money(pt.paidCents)}</div>
+                              <div className="kr-cell-sub">Pago (PG): {money(pt.paidCents)}</div>
                             </td>
                             <td className="num">
                               <div className="kr-actions-row" style={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                                <button
+                                  type="button"
+                                  className="btn small"
+                                  disabled={partnerBusy}
+                                  onClick={() => setEditPctTarget({ id: pt.id, name: pt.name, pct: String(pct) })}
+                                >
+                                  Editar %
+                                </button>
                                 <button
                                   type="button"
                                   className="btn small"
@@ -1101,9 +1310,12 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
                                     type="button"
                                     className="btn primary small"
                                     disabled={partnerBusy}
-                                    onClick={() => void handleMarkPartnerPaid(pt.id, pt.name)}
+                                    onClick={() => {
+                                      setPgTarget({ id: pt.id, name: pt.name, pendingCents: pt.pendingCents });
+                                      setPgNote('Repasse semestral efetuado via contrato');
+                                    }}
                                   >
-                                    Marcar pago
+                                    PG
                                   </button>
                                 )}
                                 <button
@@ -1124,6 +1336,72 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
                 </div>
               )}
             </section>
+
+            {editPctTarget && (
+              <div className="overlay" onClick={() => setEditPctTarget(null)}>
+                <section className="modal" role="dialog" aria-modal="true" aria-label="Editar comissão do parceiro" onClick={e => e.stopPropagation()}>
+                  <div className="split">
+                    <h2>Comissão de {editPctTarget.name}</h2>
+                    <button type="button" className="close" aria-label="Fechar" onClick={() => setEditPctTarget(null)}>×</button>
+                  </div>
+                  <p>
+                    Defina o percentual combinado para as próximas faturas pagas das barbearias indicadas por este parceiro (ex.: 15% padrão, ou percentual especial para mentores/eventos).
+                  </p>
+                  <form onSubmit={handleUpdatePartnerCommission}>
+                    <label>Novo percentual de comissão (%)
+                      <input
+                        type="number"
+                        required
+                        autoFocus
+                        min={0}
+                        max={100}
+                        step="0.5"
+                        value={editPctTarget.pct}
+                        onChange={e => setEditPctTarget({ ...editPctTarget, pct: e.target.value })}
+                      />
+                    </label>
+                    <div className="actions">
+                      <button type="button" className="btn" onClick={() => setEditPctTarget(null)}>Cancelar</button>
+                      <button type="submit" className="btn primary" disabled={partnerBusy}>
+                        {partnerBusy ? 'Salvando…' : 'Salvar comissão'}
+                      </button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            )}
+
+            {pgTarget && (
+              <div className="overlay" onClick={() => setPgTarget(null)}>
+                <section className="modal" role="dialog" aria-modal="true" aria-label="Confirmar pagamento (PG)" onClick={e => e.stopPropagation()}>
+                  <div className="split">
+                    <h2>Registrar PG · {pgTarget.name}</h2>
+                    <button type="button" className="close" aria-label="Fechar" onClick={() => setPgTarget(null)}>×</button>
+                  </div>
+                  <p>
+                    Você está marcando como pago (<strong>PG</strong>) o saldo pendente de{' '}
+                    <strong>{money(pgTarget.pendingCents)}</strong> referente ao repasse externo em contrato.
+                  </p>
+                  <form onSubmit={handleConfirmPgPartner}>
+                    <label>Observação / Referência do pagamento
+                      <input
+                        type="text"
+                        maxLength={180}
+                        value={pgNote}
+                        onChange={e => setPgNote(e.target.value)}
+                        placeholder="Ex.: Pix efetuado em 05/06/2026"
+                      />
+                    </label>
+                    <div className="actions">
+                      <button type="button" className="btn" onClick={() => setPgTarget(null)}>Cancelar</button>
+                      <button type="submit" className="btn primary" disabled={partnerBusy}>
+                        {partnerBusy ? 'Registrando…' : 'Confirmar PG'}
+                      </button>
+                    </div>
+                  </form>
+                </section>
+              </div>
+            )}
 
             {renewTarget && (
               <div className="overlay" onClick={() => setRenewTarget(null)}>
