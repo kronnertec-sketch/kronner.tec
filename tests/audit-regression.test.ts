@@ -375,3 +375,13 @@ test('Partner configurable commission %, CAC evolution & Stripe churn/billing re
   assert.ok(webhook.includes("eventKind: 'subscription_canceled'"), 'Webhook must record cancellation reasons');
   assert.ok(webhook.includes("eventKind: 'refund'"), 'Webhook must record refunds');
 });
+
+test('Manual booking optional phone & walk-in client DB cleanup invariants', () => {
+  const sql = fs.readFileSync(
+    path.join(process.cwd(), 'supabase/migrations/20261206000000_manual_booking_optional_phone_and_walkin_cleanup.sql'),
+    'utf8'
+  );
+  assert.ok(sql.includes('alter column client drop not null'), 'appointments.client must be nullable for walk-in unlink');
+  assert.ok(sql.includes("walkin_phone <> ''"), 'manual_book must allow empty optional phone');
+  assert.ok(sql.includes('delete from kroner_private.clients where id = c.client and shop = sid and user_id is null'), 'pay must delete walk-in client row once fully paid');
+});

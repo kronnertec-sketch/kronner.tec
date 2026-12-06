@@ -21,7 +21,7 @@ import {
   LayoutDashboard,CalendarDays,Users,Wallet,Bell,Settings,LogOut,Plus,
   ArrowUpRight,Copy,ChevronRight,ChevronLeft,Check,Scissors,Menu,FileBarChart,
   Repeat,HelpCircle,User,Clock,Tag,Coffee,X,CheckCircle2,XCircle,MessageCircle,
-  RefreshCw,Trash2,Lock,UserCog,CalendarPlus,CalendarX2,Sun,Award
+  RefreshCw,Trash2,Lock,UserCog,CalendarPlus,CalendarX2,Sun,Sunset,Moon,Award
 } from 'lucide-react';
 import {useApi} from '@/lib/supabase';
 import {useAuth,useClerk,useSession,useUser} from '@clerk/react';
@@ -128,6 +128,8 @@ export default function Dashboard(){
     [to,TT]=useState(today()),
     [booking,BO]=useState<Row>({services:[],day:today(),period:'afternoon',start:'',client:'',name:'',phone:''}),
     [slots,SL]=useState<Row[]>([]),
+    [manualDates,setManualDates]=useState<Array<{day:string;slots:Row[]}>>([]),
+    [manualBusy,setManualBusy]=useState<boolean>(false),
     [storedNotices,setStoredNotices]=useState<Row[]>([]),
     [releasedBuffers,setReleasedBuffers]=useState<Record<string,boolean>>({}),
     [whatsappShortcutDone,setWhatsappShortcutDone]=useState<boolean>(true),
@@ -283,13 +285,58 @@ export default function Dashboard(){
 
   useEffect(()=>{
     const prof=(role==='employee'&&modal?.type==='booking')?(identity.id||ownerChair):(booking.professional||ownerChair||data?.professionals?.[0]?.id);
-    if(!modal||!['booking','move'].includes(modal.type)||!data||!booking.services?.length||!prof)return;
+    if(!modal||!['booking','move'].includes(modal.type)||!data||!booking.services?.length||!prof){
+      SL([]);
+      setManualDates([]);
+      return;
+    }
     let active=true;
-    call('team:slots',{professional:prof,services:booking.services,day:booking.day,period:booking.period})
-      .then(s=>{if(active){SL(s);BO(b=>({...b,professional:prof,start:''}));}})
-      .catch(e=>E(e.message));
+    if(modal.type==='move'){
+      setManualBusy(true);
+      call('team:slots',{professional:prof,services:booking.services,day:booking.day,period:booking.period})
+        .then(s=>{if(active){SL(Array.isArray(s)?s:[]);}})
+        .catch(e=>{if(active)E(e.message);})
+        .finally(()=>{if(active)setManualBusy(false);});
+      return()=>{active=false;};
+    }
+    // For manual booking: load calendar availability across upcoming days just like client /b/[slug]
+    setManualBusy(true);
+    setManualDates([]);
+    SL([]);
+    const tzName=data.shop?.cfg?.timezone||'America/Sao_Paulo';
+    const base=new Date(today(tzName)+'T12:00:00Z');
+    const maxHorizon=Math.min(Number(data.shop?.cfg?.maxDays||21),30);
+    const allDays=Array.from({length:maxHorizon+1},(_,i)=>{
+      const d=new Date(base);
+      d.setUTCDate(d.getUTCDate()+i);
+      return d.toISOString().slice(0,10);
+    });
+    (async()=>{
+      const collected:Array<{day:string;slots:Row[]}>=[];
+      for(let i=0;i<allDays.length;i+=7){
+        if(!active)return;
+        const batch=await Promise.all(
+          allDays.slice(i,i+7).map(async(d)=>{
+            try{
+              const res=await call('team:slots',{professional:prof,services:booking.services,day:d,period:booking.period});
+              return{day:d,slots:Array.isArray(res)?res:[]};
+            }catch{
+              return{day:d,slots:[]};
+            }
+          })
+        );
+        collected.push(...batch);
+        if(active){
+          setManualDates([...collected]);
+          const matched=collected.find(x=>x.day===booking.day);
+          if(matched)SL(matched.slots);
+        }
+      }
+    })()
+      .catch(e=>{if(active)E((e as Error).message);})
+      .finally(()=>{if(active)setManualBusy(false);});
     return()=>{active=false;};
-  },[modal?.type,booking.professional,booking.day,booking.period,booking.services,data?.shop.slug,ownerChair,role,identity.id]);
+  },[modal?.type,booking.professional,booking.period,booking.services,modal?.type==='move'?booking.day:'',data?.shop.slug,ownerChair,role,identity.id,call]);
 
   const mutate=async(action:string,payload:Row,close=true)=>{
     B(true);E('');
@@ -309,7 +356,7 @@ export default function Dashboard(){
   };
 
   const clientObj=(id:string)=>data?.clients.find(c=>c.id===id);
-  const client=(id:string)=>clientObj(id)?.name||'Cliente';
+  const client=(id:string,fallbackName?:string|null)=>clientObj(id)?.name||fallbackName||'Cliente';
   const clientPhone=(id:string)=>clientObj(id)?.phone||'';
   const paid=(id:string)=>data?.payments.filter(p=>p.charge===id).reduce((n,p)=>n+p.amount,0)||0;
   const tz=cfg.timezone||'America/Sao_Paulo';
@@ -517,18 +564,20 @@ export default function Dashboard(){
 
   function openBooking(a?:Row){
     const existingClient=a?clientObj(a.client):null;
+    const activeServices=(data?.services||[]).filter((s:Row)=>s.active);
     BO({
       client:a?.client||'',
-      name:existingClient?.name||'',
+      name:existingClient?.name||a?.client_name||'',
       phone:existingClient?.phone||'',
       professional:a?.professional||(agendaChair!=='all'?agendaChair:ownerChair)||data?.professionals?.[0]?.id||'',
-      services:a?.services.map((s:Row)=>s.id)||[],
+      services:a?a.services.map((s:Row)=>s.id):(activeServices.length===1?[activeServices[0].id]:[]),
       day:a?localDay(a.starts):date,
-      period:'afternoon',
+      period:'morning',
       start:'',
       id:a?.id
     });
     SL([]);
+    setManualDates([]);
     M({type:a?'move':'booking'});
   }
 
@@ -591,11 +640,13 @@ export default function Dashboard(){
           break;
         case 'booking':
         case 'move': {
-          const payload:Row={...booking};
+          const prof=(role==='employee'&&modal.type==='booking')?(identity.id||ownerChair):(booking.professional||ownerChair||data?.professionals?.[0]?.id);
+          const payload:Row={...booking,professional:prof};
           if(modal.type==='booking'){
+            const rawPhone=String(booking.phone||'').trim();
             payload.client=String(booking.client||'');
             payload.name=String(booking.name||'').trim();
-            payload.phone=phone(String(booking.phone||''));
+            payload.phone=rawPhone?phone(rawPhone):'';
           }
           await mutate(modal.type==='move'?'move':'manual_book',payload);
           break;
@@ -1037,7 +1088,7 @@ export default function Dashboard(){
                     >
                       <b>{at(a.starts)}</b>
                       <span>
-                        <strong>{client(a.client)}</strong>
+                        <strong>{client(a.client,a.client_name)}</strong>
                         <small>{localDay(a.starts).split('-').reverse().join('/')} · {a.services.map((s:Row)=>s.name).join(' + ')}{isTeam&&effectiveDashScope==='all'?' · '+(data.professionals.find(p=>p.id===a.professional)?.name||''):''}</small>
                       </span>
                       <span className="badge">Agendado</span>
@@ -1216,7 +1267,7 @@ export default function Dashboard(){
                                 <div className="agenda-card-main">
                                   <span className="agenda-card-avatar"><User size={16}/></span>
                                   <div className="agenda-card-info">
-                                    <strong>{client(a.client)}</strong>
+                                    <strong>{client(a.client,a.client_name)}</strong>
                                     <p>{a.services.map((s:Row)=>s.name).join(' + ')}</p>
                                     <div className="agenda-card-meta">
                                       <Clock size={13}/>
@@ -1262,7 +1313,7 @@ export default function Dashboard(){
                 {selectedApt&&(
                   <aside className="agenda-inspector" aria-label="Detalhes do agendamento">
                     <div className="agenda-inspector-head">
-                      <h2>{client(selectedApt.client)}</h2>
+                      <h2>{client(selectedApt.client,selectedApt.client_name)}</h2>
                       <button type="button" className="close" aria-label="Fechar detalhes" onClick={()=>setSelectedAptId('')}><X size={16}/></button>
                     </div>
 
@@ -1270,7 +1321,7 @@ export default function Dashboard(){
                       <div className="agenda-client-box-left">
                         <span className="agenda-card-avatar"><User size={16}/></span>
                         <div>
-                          <strong>{client(selectedApt.client)}</strong>
+                          <strong>{client(selectedApt.client,selectedApt.client_name)}</strong>
                           <small>{clientPhone(selectedApt.client)||'Telefone não informado'}</small>
                         </div>
                       </div>
@@ -1987,7 +2038,7 @@ export default function Dashboard(){
               {affected.length>0&&(
                 <ul style={{margin:'8px 0 12px 18px',fontSize:13}}>
                   {affected.slice(0,8).map(a=>(
-                    <li key={a.id}>{client(a.client)} · {at(a.starts)}</li>
+                    <li key={a.id}>{client(a.client,a.client_name)} · {at(a.starts)}</li>
                   ))}
                 </ul>
               )}
@@ -2172,13 +2223,13 @@ export default function Dashboard(){
                         ? registeredClients.slice(0,5)
                         : [];
                     return (
-                      <div>
+                      <div style={{marginBottom:14}}>
                         <div className="form-grid">
                           <label>Nome do cliente *
                             <input
                               required
                               minLength={2}
-                              placeholder="Digite para buscar cadastrado ou novo nome..."
+                              placeholder="Digite o nome para buscar ou avulso..."
                               value={booking.name||''}
                               onChange={e=>{
                                 const nextName=e.target.value;
@@ -2186,18 +2237,17 @@ export default function Dashboard(){
                               }}
                             />
                           </label>
-                          <label>Telefone com DDD *
+                          <label>Telefone (opcional)
                             <input
-                              required
                               type="tel"
-                              placeholder="(34) 99999-0000"
+                              placeholder="(34) 99999-0000 (opcional)"
                               value={booking.phone||''}
                               onChange={e=>BO({...booking,client:'',phone:e.target.value})}
                             />
                           </label>
                         </div>
                         {booking.client?(
-                          <div className="notice success-notice" style={{margin:'8px 0 12px',display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}>
+                          <div className="notice success-notice" style={{margin:'8px 0 0',display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}>
                             <span>Cliente cadastrado selecionado: <strong>{booking.name}</strong></span>
                             <button type="button" className="btn small" onClick={()=>BO({...booking,client:'',name:'',phone:''})}>
                               Trocar / Digitar avulso
@@ -2206,7 +2256,7 @@ export default function Dashboard(){
                         ):matches.length>0?(
                           <div className="kr-autocomplete-box" role="listbox" aria-label="Clientes cadastrados encontrados">
                             <small className="kr-autocomplete-head">
-                              {nameQuery||phoneQuery?'Clientes já cadastrados com e-mail encontrados (clique para importar):':'Clientes já cadastrados com e-mail (clique para importar ou continue digitando um avulso):'}
+                              {nameQuery||phoneQuery?'Clientes cadastrados encontrados (clique para importar, ou ignore para seguir avulso):':'Clientes já cadastrados com e-mail (clique para importar ou digite qualquer nome avulso):'}
                             </small>
                             <div className="kr-autocomplete-list">
                               {matches.map(c=>(
@@ -2216,15 +2266,15 @@ export default function Dashboard(){
                                   className="kr-autocomplete-item"
                                   onClick={()=>BO({...booking,client:c.id,name:c.name,phone:c.phone})}
                                 >
-                                  <span><strong>{c.name}</strong> · {c.phone}</span>
+                                  <span><strong>{c.name}</strong>{c.phone?` · ${c.phone}`:''}</span>
                                   <span className="kr-tag emerald">Importar</span>
                                 </button>
                               ))}
                             </div>
                           </div>
                         ):(
-                          <small style={{display:'block',marginBottom:10}}>
-                            Cliente avulso sem conta pelo link: não entrará na lista geral de clientes (aparecerá só em Pendentes/Atrasados caso fique em aberto).
+                          <small style={{display:'block',marginTop:4}}>
+                            Cliente avulso: não vai para a lista de clientes (só aparece em Pendentes/Atrasados se concluir sem pagar; ao receber o pagamento, é removido).
                           </small>
                         )}
                       </div>
@@ -2232,40 +2282,136 @@ export default function Dashboard(){
                   })():(
                     <p>Cliente: <strong>{client(booking.client)}</strong></p>
                   )}
-                  <h3>Serviços</h3>
-                  {data.services.filter(s=>s.active).map(s=>(
-                    <label className="checkbox" key={s.id}>
-                      <input
-                        type="checkbox"
-                        disabled={modal.type==='move'}
-                        checked={booking.services.includes(s.id)}
-                        onChange={e=>BO({...booking,services:e.target.checked?[...booking.services,s.id]:booking.services.filter((id:string)=>id!==s.id)})}
-                      />
-                      {s.name} · {s.duration} min · {money(s.price)}
-                    </label>
-                  ))}
-                  <div className="form-grid">
-                    <label>Dia<input type="date" value={booking.day} onChange={e=>BO({...booking,day:e.target.value})}/></label>
-                    <label>Período
-                      <select value={booking.period} onChange={e=>BO({...booking,period:e.target.value})}>
-                        <option value="morning">Manhã</option>
-                        <option value="afternoon">Tarde</option>
-                        <option value="night">Noite</option>
-                      </select>
-                    </label>
+
+                  <div style={{marginBottom:14}}>
+                    <h3 style={{marginBottom:8}}>1. Escolha o(s) serviço(s)</h3>
+                    <div className="service-list">
+                      {data.services.filter(s=>s.active).map(s=>{
+                        const isPicked=booking.services.includes(s.id);
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            disabled={modal.type==='move'}
+                            className={'service '+(isPicked?'selected':'')}
+                            onClick={()=>{
+                              const nextServices=isPicked
+                                ? booking.services.filter((id:string)=>id!==s.id)
+                                : [...booking.services,s.id];
+                              BO({...booking,services:nextServices,start:''});
+                            }}
+                          >
+                            <span className="check">
+                              {isPicked?<Check size={13} strokeWidth={2.5}/>:<Plus size={13}/>}
+                            </span>
+                            <span>
+                              <strong>{s.name}</strong>
+                              <small><Clock size={11} style={{verticalAlign:'-1px',marginRight:4}}/>{s.duration} min</small>
+                            </span>
+                            <b>{money(s.price)}</b>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                  <label>Horário disponível
-                    <select required value={booking.start} onChange={e=>BO({...booking,start:e.target.value})}>
-                      <option value="">{slots.length?'Selecione um horário':'Escolha os serviços acima para ver horários'}</option>
-                      {slots.map(s=><option key={s.start} value={s.start}>{s.label}</option>)}
-                    </select>
-                  </label>
+
+                  {booking.services.length>0&&(
+                    <div style={{marginBottom:14}}>
+                      <h3 style={{marginBottom:8}}>2. Período</h3>
+                      <div className="periods">
+                        {([
+                          {key:'morning',label:'Manhã',Icon:Sun},
+                          {key:'afternoon',label:'Tarde',Icon:Sunset},
+                          {key:'night',label:'Noite',Icon:Moon},
+                        ] as const).map(({key,label,Icon})=>(
+                          <button
+                            key={key}
+                            type="button"
+                            className={'period '+(booking.period===key?'selected':'')}
+                            onClick={()=>BO({...booking,period:key,start:''})}
+                          >
+                            <span className="period-icon"><Icon size={18} strokeWidth={1.85}/></span>
+                            <strong>{label}</strong>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {booking.services.length>0&&(
+                    <div>
+                      <h3 style={{marginBottom:6}}>3. Escolha o dia e o horário</h3>
+                      {modal.type==='booking'?(
+                        <>
+                          <p className="kr-sub" style={{marginBottom:8}}>
+                            {manualBusy?'Consultando horários disponíveis…':'Dias em verde têm horário livre neste período. Toque no dia e depois no horário.'}
+                          </p>
+                          <div className="calendar">
+                            {manualDates.map(d=>(
+                              <button
+                                key={d.day}
+                                type="button"
+                                disabled={!d.slots.length}
+                                className={(d.slots.length?'available ':'')+(booking.day===d.day?'selected':'')}
+                                onClick={()=>{
+                                  BO({...booking,day:d.day,start:''});
+                                  SL(d.slots);
+                                }}
+                              >
+                                <small>{days[new Date(d.day+'T12:00:00Z').getUTCDay()].slice(0,3)}</small>
+                                <strong>{d.day.slice(8)}</strong>
+                                <small>{d.day.slice(5,7)}</small>
+                              </button>
+                            ))}
+                          </div>
+                          {!manualBusy&&manualDates.length>0&&!manualDates.some(d=>d.slots.length>0)&&(
+                            <div className="notice" style={{marginTop:10}}>
+                              Sem horários disponíveis nesse período. Tente escolher outro período acima (Manhã, Tarde ou Noite).
+                            </div>
+                          )}
+                        </>
+                      ):(
+                        <label style={{marginBottom:10}}>Dia
+                          <input type="date" value={booking.day} onChange={e=>BO({...booking,day:e.target.value,start:''})}/>
+                        </label>
+                      )}
+
+                      {booking.day&&(
+                        <div className="booking-slots-block" style={{marginTop:12}}>
+                          <h4 style={{margin:'0 0 8px'}}>Horários em {booking.day.split('-').reverse().join('/')}</h4>
+                          {slots.length>0?(
+                            <div className="slots">
+                              {slots.map(s=>(
+                                <button
+                                  key={s.start}
+                                  type="button"
+                                  className={'btn '+(booking.start===s.start?'primary':'')}
+                                  onClick={()=>BO({...booking,start:s.start})}
+                                >
+                                  {s.label}
+                                </button>
+                              ))}
+                            </div>
+                          ):(
+                            <small style={{display:'block'}}>
+                              {manualBusy?'Buscando horários…':'Nenhum horário disponível neste dia e período. Escolha outro dia em verde ou outro período.'}
+                            </small>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </>
               )}
               {error&&<div role="alert" className="notice danger">{error}</div>}
               <div className="actions">
                 <button className="btn" type="button" onClick={()=>{M(null);E('');}}>Voltar</button>
-                <button className="btn primary" disabled={busy}>{busy?'Salvando…':'Salvar'}</button>
+                <button
+                  className="btn primary"
+                  disabled={busy||(['booking','move'].includes(modal.type)&&(!booking.start||!booking.services.length))}
+                >
+                  {busy?'Salvando…':modal.type==='booking'?'Confirmar agendamento':'Salvar'}
+                </button>
               </div>
             </form>
           </section>
