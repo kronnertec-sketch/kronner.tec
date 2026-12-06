@@ -60,6 +60,7 @@ type PartnerOverview = {
     shopName: string;
     paymentNumber: number;
     grossAmountCents: number;
+    commissionPct?: number;
     commissionCents: number;
     seatCount: number;
     status: 'pending' | 'paid' | 'voided';
@@ -269,8 +270,19 @@ export function PartnerPanel({ call, onCopy }: Props) {
                         <span className={`kr-tag ${st.cls}`}>{st.label}</span>
                       </td>
                       <td>
-                        <strong>{money(ref.estimatedPlanCents)}/mês</strong>
-                        <div className="kr-cell-sub">{ref.seatLimit} cadeira(s)</div>
+                        {ref.status === 'active' && ref.estimatedPlanCents > 0 ? (
+                          <>
+                            <strong>{money(ref.estimatedPlanCents)}/mês</strong>
+                            <div className="kr-cell-sub">{ref.seatLimit} cadeira(s)</div>
+                          </>
+                        ) : (
+                          <>
+                            <strong>Inexistente</strong>
+                            <div className="kr-cell-sub">
+                              {ref.status === 'trialing' ? 'Em teste grátis (30 dias)' : 'Sem assinatura ativa'}
+                            </div>
+                          </>
+                        )}
                       </td>
                       <td className="num">
                         <strong>{ref.paymentsCredited} / 12</strong>
@@ -302,7 +314,7 @@ export function PartnerPanel({ call, onCopy }: Props) {
                   <th>Barbearia</th>
                   <th>Parcela</th>
                   <th className="num">Valor pago</th>
-                  <th className="num">Sua comissão (15%)</th>
+                  <th className="num">Sua comissão</th>
                   <th>Repasse</th>
                 </tr>
               </thead>
@@ -313,7 +325,10 @@ export function PartnerPanel({ call, onCopy }: Props) {
                     <td><strong>{cm.shopName}</strong></td>
                     <td>#{cm.paymentNumber} de 12 ({cm.seatCount} cad.)</td>
                     <td className="num mono">{money(cm.grossAmountCents)}</td>
-                    <td className="num mono"><strong>{money(cm.commissionCents)}</strong></td>
+                    <td className="num mono">
+                      <strong>{money(cm.commissionCents)}</strong>
+                      <div className="kr-cell-sub">{cm.commissionPct ?? pct}%</div>
+                    </td>
                     <td>
                       {cm.status === 'paid' ? (
                         <span className="kr-tag emerald">

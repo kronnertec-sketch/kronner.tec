@@ -280,16 +280,19 @@ export async function POST(request: Request) {
           const admin = getAdminSupabase();
           if (admin) {
             const paidAtUnix = invoice.status_transitions?.paid_at ?? invoice.created;
-            await admin.rpc('kroner_record_partner_commission', {
+            const { error: commErr } = await admin.rpc('kroner_record_partner_commission', {
               p_stripe_customer_id: customerId,
               p_stripe_invoice_id: invoice.id,
               p_amount_paid_cents: invoice.amount_paid,
               p_seat_limit: seatLimit,
               p_paid_at: new Date(paidAtUnix * 1000).toISOString(),
             });
+            if (commErr) {
+              throw new Error(`Falha ao registrar comissão do parceiro: ${commErr.message}`);
+            }
           }
           await recordBillingEvent({
-            stripeEventId: event.id,
+            stripeEventId: `invoice:${invoice.id}`,
             eventKind: 'invoice_paid',
             customerId,
             reasonCode: 'invoice_paid',

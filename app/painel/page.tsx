@@ -15,7 +15,7 @@ import {PlatformAdminDashboard} from '@/components/painel/PlatformAdminDashboard
 import {WhatsappShortcutCard,WhatsappShortcutPrompt} from '@/components/painel/WhatsappShortcutCard';
 import {registerKronnerServiceWorker} from '@/lib/push-client';
 import {ROLE_LABELS,type IdentityInfo,type ShopConfig,type ChargeRow} from '@/components/painel/types';
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import {
   LayoutDashboard,CalendarDays,Users,Wallet,Bell,Settings,LogOut,Plus,
@@ -47,7 +47,7 @@ const methods=[['pix','Pix'],['cash','Dinheiro'],['credit','Crédito'],['debit',
 
 const descriptions:Record<string,string>={
   share:'Seu link e orientações para facilitar o atendimento no WhatsApp.',
-  partner:'Seu link exclusivo de indicação, desempenho e comissões semestrais de 15%.',
+  partner:'Seu link exclusivo de indicação, desempenho e comissões semestrais.',
   overview:'Seu dia e os números que merecem atenção.',
   agenda:'Organize seus horários, encaixes e pausas.',
   clients:'Base geral da barbearia, pendências, atrasos e follow-up.',
@@ -136,6 +136,8 @@ export default function Dashboard(){
     [showAutopilotStep,setShowAutopilotStep]=useState<boolean>(false),
     [autopilotSubStep,setAutopilotSubStep]=useState<1|2|3>(1),
     [autopilotHasBusiness,setAutopilotHasBusiness]=useState<boolean|null>(null);
+  const bookingDayRef=useRef(today());
+  bookingDayRef.current=booking.day;
 
   const loadNotifications=useCallback(async()=>{
     try{
@@ -219,7 +221,7 @@ export default function Dashboard(){
       C(settingsDraft({...defaults,...d.shop.cfg}));
       N(d.shop.name);
       setSettingsDirty(false);
-      ST(d.shop.cfg.setupStep||0);
+      ST(Math.min(d.shop.cfg.setupStep||0,5));
       void loadNotifications();
       if(!d.shop.active){
         T('settings');
@@ -328,7 +330,7 @@ export default function Dashboard(){
         collected.push(...batch);
         if(active){
           setManualDates([...collected]);
-          const matched=collected.find(x=>x.day===booking.day);
+          const matched=collected.find(x=>x.day===bookingDayRef.current);
           if(matched)SL(matched.slots);
         }
       }
@@ -544,7 +546,7 @@ export default function Dashboard(){
       if(ok){
         ST(nextStep);
         if(activate){
-          if(!whatsappShortcutDone&&nextStep===6){
+          if(!whatsappShortcutDone&&nextStep===5){
             setAutopilotSubStep(1);
             setAutopilotHasBusiness(null);
             setShowAutopilotStep(true);
@@ -1752,16 +1754,16 @@ export default function Dashboard(){
           {tab==='settings'&&(!data.shop.active||showAutopilotStep)&&(
             <>
               <div className="setup-progress">
-                {['Identificação','Expediente','Serviços','Financeiro','Opcionais','Revisão','WhatsApp (Opcional)'].map((x,i)=>(
+                {['Identificação','Expediente','Serviços','Financeiro','Revisão','WhatsApp (Opcional)'].map((x,i)=>(
                   <button key={x} className={step===i?'active':''} disabled={!data.shop.active&&i>step} onClick={()=>ST(i)}>
                     <span>{i+1}</span>{x}
                   </button>
                 ))}
               </div>
               <section className="card settings">
-                <span className="eyebrow">{step===6?'PILOTO AUTOMÁTICO WHATSAPP · OPCIONAL (7 DE 7)':'PRIMEIRO ACESSO · '+(step+1)+' DE 7'}</span>
-                <h2>{['Sua barbearia começa aqui.','Qual é o seu horário?','O que você oferece?','Dinheiro organizado desde o início.','Ative o que faz sentido.','Confira antes de começar.','Ative seu piloto automático no WhatsApp em 2 minutos'][step]}</h2>
-                <p>{step===6?'Este passo é opcional — sua barbearia já está ativa! Você pode concluir agora em poucos toques ou pular e fazer depois.':'Campos essenciais precisam ser preenchidos. Produtos e mensalistas podem ficar para depois.'}</p>
+                <span className="eyebrow">{step===5?'PILOTO AUTOMÁTICO WHATSAPP · OPCIONAL (6 DE 6)':'PRIMEIRO ACESSO · '+(step+1)+' DE 6'}</span>
+                <h2>{['Sua barbearia começa aqui.','Qual é o seu horário?','O que você oferece?','Dinheiro organizado desde o início.','Confira antes de começar.','Ative seu piloto automático no WhatsApp em 2 minutos'][step]}</h2>
+                <p>{step===5?'Este passo é opcional — sua barbearia já está ativa! Você pode concluir agora em poucos toques ou pular e fazer depois.':'Campos essenciais precisam ser preenchidos. Produtos e mensalistas podem ficar para depois.'}</p>
 
                 {step===0&&(
                   <div className="form-grid">
@@ -1867,20 +1869,11 @@ export default function Dashboard(){
 
                 {step===4&&(
                   <>
-                    <div className="form-grid">
-                      <label>Avisar cliente após dias sem atendimento<input type="number" min="1" value={cfg.returnDays??30} onChange={e=>C({...cfg,returnDays:e.target.value})}/></label>
-                    </div>
-                    <p>Mensalistas, equipe e despesas recorrentes podem ser configurados depois, nas próprias abas.</p>
-                  </>
-                )}
-
-                {step===5&&(
-                  <>
                     <div className="review">
                       <h3>{name}</h3>
                       <p>{cfg.professional} · {cfg.city}/{cfg.state} · {cfg.phone}</p>
                       <p>{data.services.filter(s=>s.active).length} serviços · {cfg.maxDays} dias de antecedência máxima · {cfg.grace} dias de carência</p>
-                      <p>Estoque {cfg.stock?'ativado':'não utilizado'} · Fuso {cfg.timezone}</p>
+                      <p>Fuso horário: {cfg.timezone}</p>
                     </div>
                     {data.shop.active&&(
                       <>
@@ -1892,7 +1885,7 @@ export default function Dashboard(){
                   </>
                 )}
 
-                {step===6&&(()=>{
+                {step===5&&(()=>{
                   const autoGreeting=`Olá! Bem-vindo(a) à ${name||data.shop.name}! 💈 Para agendar seu horário na hora sem precisar esperar resposta, toque no link da nossa agenda: ${url}\n\nSe precisar tirar alguma dúvida ou falar outro assunto, é só responder por aqui mesmo! 🤝`;
                   return (
                     <div className="review" style={{marginBottom:16}}>
@@ -1964,18 +1957,19 @@ export default function Dashboard(){
                 })()}
 
                 <div className="setup-footer">
-                  {step>0&&step<6&&<button className="btn" onClick={()=>ST(step-1)}>Voltar</button>}
-                  {step===6?(
+                  {step>0&&step<5&&<button className="btn" onClick={()=>ST(step-1)}>Voltar</button>}
+                  {step===5?(
                     <button type="button" className="btn" onClick={()=>{setShowAutopilotStep(false);T('overview');}}>
                       Pular esta etapa e ir ao painel
                     </button>
                   ):(
                     <button disabled={busy} className="btn primary" onClick={()=>{
+                      if(step===0&&name.trim().length<2){E('Informe o nome da barbearia.');return;}
                       if(step===0&&(!/^\d{5}-?\d{3}$/.test(cfg.cep||'')||!cfg.address?.trim()||!cfg.number?.trim()||!cfg.district?.trim()||(cfg.ibge&&!/^\d{7}$/.test(cfg.ibge)))){E('Confira CEP, logradouro, número, bairro e código IBGE.');return;}
                       if(step===0&&(!cfg.professional||!cfg.city||cfg.state?.length!==2)){E('Preencha profissional, cidade e UF.');return;}
                       if(step===2&&!data.services.some(s=>s.active)){E('Cadastre ao menos um serviço ativo.');return;}
-                      saveSettings(step===5,step===5?6:step+1);
-                    }}>{busy?'Salvando…':step===5?(data.shop.active?'Salvar configurações':'Ativar minha barbearia'):'Salvar e continuar'} <ChevronRight size={17}/></button>
+                      saveSettings(step===4,step===4?5:step+1);
+                    }}>{busy?'Salvando…':step===4?(data.shop.active?'Salvar configurações':'Ativar minha barbearia'):'Salvar e continuar'} <ChevronRight size={17}/></button>
                   )}
                 </div>
               </section>
@@ -2057,28 +2051,28 @@ export default function Dashboard(){
         );
       })()}
 
-      {tour>=0&&(
+      {tour>=0&&visibleTabs[tour]&&(
         <div className="overlay">
           <section className="modal tour" role="dialog" aria-modal="true" aria-label="Apresentação do sistema">
             <div className="split">
-              <span className="eyebrow">CONHEÇA A KRONNER · {tour+1} DE {tabs.length}</span>
+              <span className="eyebrow">CONHEÇA A KRONNER · {tour+1} DE {visibleTabs.length}</span>
               <button type="button" className="close" aria-label="Fechar apresentação" onClick={()=>{TO(-1);sessionStorage.setItem('tour-seen','1');try{localStorage.setItem('kroner:tour-seen:'+data.shop.id,'1');}catch{}}}>×</button>
             </div>
-            <h2>{tabs[tour][1]}</h2>
-            <p>{descriptions[tabs[tour][0]]}</p>
-            <p>{tabs[tour][0]==='settings'?'Agora vamos configurar o essencial, etapa por etapa. Produtos e mensalistas são opcionais.':'Você poderá acessar esta área pelo menu lateral e rever esta apresentação quando quiser.'}</p>
+            <h2>{visibleTabs[tour][1]}</h2>
+            <p>{descriptions[visibleTabs[tour][0]]}</p>
+            <p>{visibleTabs[tour][0]==='settings'?'Agora vamos configurar o essencial, etapa por etapa. Produtos e mensalistas são opcionais.':'Você poderá acessar esta área pelo menu lateral e rever esta apresentação quando quiser.'}</p>
             <div className="actions" style={{justifyContent:'space-between'}}>
               <button type="button" className="text-btn" onClick={()=>{TO(-1);sessionStorage.setItem('tour-seen','1');try{localStorage.setItem('kroner:tour-seen:'+data.shop.id,'1');}catch{}}}>Pular apresentação</button>
               <div className="actions" style={{marginTop:0}}>
                 {tour>0&&<button type="button" className="btn" onClick={()=>TO(tour-1)}>← Anterior</button>}
                 <button type="button" className="btn primary" onClick={()=>{
-                  if(tour===tabs.length-1){
+                  if(tour===visibleTabs.length-1){
                     TO(-1);
                     sessionStorage.setItem('tour-seen','1');
                     try{localStorage.setItem('kroner:tour-seen:'+data.shop.id,'1');}catch{}
                     if(!data.shop.active)T('settings');
                   }else TO(tour+1);
-                }}>{tour===tabs.length-1?(data.shop.active?'Concluir':'Ir às configurações'):'Próxima área'} →</button>
+                }}>{tour===visibleTabs.length-1?(data.shop.active?'Concluir':'Ir às configurações'):'Próxima área'} →</button>
               </div>
             </div>
           </section>
@@ -2280,7 +2274,7 @@ export default function Dashboard(){
                       </div>
                     );
                   })():(
-                    <p>Cliente: <strong>{client(booking.client)}</strong></p>
+                    <p>Cliente: <strong>{client(booking.client,booking.name)}</strong></p>
                   )}
 
                   <div style={{marginBottom:14}}>

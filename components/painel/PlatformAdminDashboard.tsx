@@ -673,7 +673,7 @@ export function PlatformAdminDashboard({ email, call, onSignOut }: Props) {
                 <div className="kr-bento-head">
                   <div>
                     <h2>MRR Estimado & Conversão</h2>
-                    <small>Assinaturas ativas (R$ 99,90 + cadeiras)</small>
+                    <small>Assinaturas ativas (R$ 129,90 + cadeiras)</small>
                   </div>
                   <TrendingUp size={18} />
                 </div>

@@ -272,7 +272,7 @@ export function MobileLanding() {
 
           <div className="kl2-pricing-card kl2-mob-pricing-card kl2-stagger" style={{ transitionDelay: '140ms' }}>
             <div className="kl2-price-tag">
-              <strong>R$ 99,90</strong>
+              <strong>R$ 129,90</strong>
               <span>/mês · 1 cadeira completa</span>
             </div>
 

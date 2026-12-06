@@ -1,11 +1,13 @@
 'use client';
 
 import { useEffect } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import { usePathname } from 'next/navigation';
 
 const REF_RE = /^[a-zA-Z0-9_-]{2,40}$/;
 
 export function ReferralTracker() {
+  const pathname = usePathname();
+
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -13,25 +15,40 @@ export function ReferralTracker() {
       if (!raw || !REF_RE.test(raw)) return;
 
       const code = raw.toLowerCase();
-      localStorage.setItem('kroner:ref', code);
-      localStorage.setItem('kroner:ref_ts', String(Date.now()));
-
       const pingKey = `kroner:ref_ping:${code}`;
+
+      // Save immediately only if there isn't already a stored code, otherwise wait for validation
+      if (!localStorage.getItem('kroner:ref')) {
+        localStorage.setItem('kroner:ref', code);
+        localStorage.setItem('kroner:ref_ts', String(Date.now()));
+      }
+
       if (sessionStorage.getItem(pingKey)) return;
-      sessionStorage.setItem(pingKey, '1');
 
-      const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-      const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
-      if (!url || !key) return;
-
-      const sb = createClient(url, key, {
-        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-      });
-      void sb.rpc('kroner_track_referral_click', { p_code: code });
+      void fetch('/api/ref', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+        keepalive: true,
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const body = (await res.json().catch(() => null)) as { valid?: boolean } | null;
+          if (body?.valid) {
+            localStorage.setItem('kroner:ref', code);
+            localStorage.setItem('kroner:ref_ts', String(Date.now()));
+          }
+          try {
+            sessionStorage.setItem(pingKey, '1');
+          } catch {}
+        })
+        .catch(() => {
+          // Non-blocking telemetry: will retry on next load if offline
+        });
     } catch {
       // Non-blocking telemetry
     }
-  }, []);
+  }, [pathname]);
 
   return null;
 }

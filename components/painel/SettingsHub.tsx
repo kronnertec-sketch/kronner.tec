@@ -161,13 +161,14 @@ export function SettingsHub({
           },
         ] as const
       ).filter(c => c.visible),
-    [isManager, isOwner]
+    [isManager, isOwner, professionals.length]
   );
 
   const [activeCat, setActiveCat] = useState<CategoryId>(
     isManager ? 'barbershop' : 'account'
   );
   const [savedToast, setSavedToast] = useState(false);
+  const [vacSavedDay, setVacSavedDay] = useState('');
   const [bufferEnabled, setBufferEnabled] = useState((cfg.buffer ?? 10) > 0);
   const [overtimeEnabled, setOvertimeEnabled] = useState((cfg.overtimeMinutes ?? 0) > 0);
   const [teamList, setTeamList] = useState<ProfessionalRow[]>([]);
@@ -226,7 +227,9 @@ export function SettingsHub({
         return;
       }
 
+      const savedConflictDay = Number(res?.conflicts || 0) > 0 ? start : '';
       setVacConfirm(null);
+      setVacSavedDay(savedConflictDay);
       setVacStart('');
       setVacEnd('');
       setVacMsg(
@@ -870,8 +873,8 @@ export function SettingsHub({
                 {vacMsg && (
                   <div role="status" className="notice success-notice" style={{ marginBottom: 12 }}>
                     <span>{vacMsg}</span>
-                    {onGoToAgendaDay && vacConfirm?.start && (
-                      <button type="button" className="btn small" onClick={() => onGoToAgendaDay(vacConfirm.start)}>
+                    {onGoToAgendaDay && vacSavedDay && (
+                      <button type="button" className="btn small" onClick={() => onGoToAgendaDay(vacSavedDay)}>
                         Ver na Agenda
                       </button>
                     )}

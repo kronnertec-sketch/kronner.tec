@@ -341,7 +341,7 @@ export function DesktopLanding() {
                   <p>1 cadeira completa com todos os módulos liberados.</p>
                 </div>
                 <div className="kl2-price-tag">
-                  <strong>R$ 99,90</strong>
+                  <strong>R$ 129,90</strong>
                   <span>/mês</span>
                 </div>
               </div>

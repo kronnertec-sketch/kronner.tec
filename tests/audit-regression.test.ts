@@ -385,3 +385,18 @@ test('Manual booking optional phone & walk-in client DB cleanup invariants', () 
   assert.ok(sql.includes("walkin_phone <> ''"), 'manual_book must allow empty optional phone');
   assert.ok(sql.includes('delete from kroner_private.clients where id = c.client and shop = sid and user_id is null'), 'pay must delete walk-in client row once fully paid');
 });
+
+test('Referral click API, R$ 129,90 pricing & trialing plan display invariants', () => {
+  const refRoute = fs.readFileSync(path.join(process.cwd(), 'app/api/ref/route.ts'), 'utf8');
+  const tracker = fs.readFileSync(path.join(process.cwd(), 'components/ReferralTracker.tsx'), 'utf8');
+  const sql = fs.readFileSync(
+    path.join(process.cwd(), 'supabase/migrations/20261206010000_fix_pricing_12990_partner_plan_display_and_clicks.sql'),
+    'utf8'
+  );
+  const webhook = fs.readFileSync(path.join(process.cwd(), 'app/api/stripe/webhook/route.ts'), 'utf8');
+
+  assert.ok(refRoute.includes('kroner_track_referral_click'), 'Ref API must call kroner_track_referral_click');
+  assert.ok(tracker.includes("fetch('/api/ref'") && tracker.includes('keepalive: true'), 'ReferralTracker must POST /api/ref with keepalive');
+  assert.ok(sql.includes("when sub.status = 'active'") && sql.includes('12990'), 'Partner dashboard must show 0 for trialing and 12990 for active base plan');
+  assert.ok(webhook.includes('`invoice:${invoice.id}`') && webhook.includes('if (commErr)'), 'Webhook must deduplicate invoice_paid by invoice id and propagate commission RPC errors');
+});

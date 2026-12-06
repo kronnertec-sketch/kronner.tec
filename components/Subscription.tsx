@@ -11,6 +11,7 @@ export default function Subscription(){
  const [minExtras,setMinExtras]=useState(0);
  const [active,setActive]=useState(false);
  const [isTestAccount,setIsTestAccount]=useState(false);
+ const [isPartnerAccount,setIsPartnerAccount]=useState(false);
 
  useEffect(()=>{
    fetch('/api/assinatura',{cache:'no-store'})
@@ -43,6 +44,7 @@ export default function Subscription(){
      if(result.url){location.assign(result.url);return;}
      if(result.isTestAccount){
        setIsTestAccount(true);
+       setIsPartnerAccount(Boolean(result.isPartnerAccount));
        setActive(true);
        setCount(result.extras||0);
        setMessage(result.isPartnerAccount?'Parceiro Oficial Kronner · Acesso vitalício liberado sem cobrança.':'Conta de testes autorizada · Acesso liberado sem cobrança.');
@@ -78,11 +80,11 @@ export default function Subscription(){
  return (
    <section className="card">
      <h2>Assinatura Kronner</h2>
-     <p>Plano Principal de R$ 99,90/mês com 1 cadeira. 30 dias de teste grátis sem cartão. Cada cadeira adicional (funcionário ou sócio) acrescenta R$ 35,90/mês — todas as cadeiras adicionadas durante o teste entram automaticamente na cobrança ao ativar a assinatura.</p>
+     <p>Plano Principal de R$ 129,90/mês com 1 cadeira. 30 dias de teste grátis sem cartão. Cada cadeira adicional (funcionário ou sócio) acrescenta R$ 35,90/mês — todas as cadeiras adicionadas durante o teste entram automaticamente na cobrança ao ativar a assinatura.</p>
      {isTestAccount ? (
        <div className="notice success-notice" style={{margin:'12px 0'}}>
-         <strong>Modo de Testes Ativo</strong>
-         <p>Esta conta tem acesso liberado gratuito e irrestrito a todas as funcionalidades e cadeiras.</p>
+         <strong>{isPartnerAccount ? 'Parceiro Oficial Kronner · Acesso Vitalício' : 'Modo de Testes Ativo'}</strong>
+         <p>{isPartnerAccount ? 'Sua conta de parceiro possui acesso vitalício gratuito a todas as funcionalidades da Kronner.' : 'Esta conta tem acesso liberado gratuito e irrestrito a todas as funcionalidades e cadeiras.'}</p>
        </div>
      ) : (
        <div className="actions">
@@ -94,7 +96,7 @@ export default function Subscription(){
      {active && !isTestAccount && (
        <form onSubmit={e=>{e.preventDefault();if(confirm('Confirmar a nova quantidade de cadeiras e o ajuste proporcional até a renovação?'))submit('cadeiras')}}>
          <label>Cadeiras adicionais
-           <input type="number" min={minExtras} max="100" required value={count} onChange={e=>setCount(e.target.valueAsNumber)}/>
+           <input type="number" min={minExtras} max="100" required value={count} onChange={e=>setCount(Number.isNaN(e.target.valueAsNumber)?0:e.target.valueAsNumber)}/>
            {minExtras>0&&<small>Mínimo atual: {minExtras} (cadeiras ativas ou convites pendentes na equipe).</small>}
          </label>
          <button className="btn" disabled={busy}>Atualizar quantidade</button>
