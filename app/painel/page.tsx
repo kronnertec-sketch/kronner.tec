@@ -123,7 +123,7 @@ export default function Dashboard(){
     [agendaRange,setAgendaRange]=useState<'day'|'week'|'month'>('day'),
     [agendaChair,setAgendaChair]=useState<string>('all'),
     [selectedAptId,setSelectedAptId]=useState<string>(''),
-    [payMethod,setPayMethod]=useState<string>('pix'),
+    [finishPayment,setFinishPayment]=useState<'full'|'partial'|'none'|'monthly'>('full'),
     [from,F]=useState(today().slice(0,8)+'01'),
     [to,TT]=useState(today()),
     [booking,BO]=useState<Row>({services:[],day:today(),period:'afternoon',start:'',client:'',name:'',phone:''}),
@@ -1360,89 +1360,69 @@ export default function Dashboard(){
                       </div>
                     </div>
 
-                    <span className="agenda-section-label">Status do atendimento</span>
-                    <div className="agenda-status-grid">
-                      <button
-                        type="button"
-                        className={'agenda-status-btn'+(selectedApt.status==='booked'?' active-booked':'')}
-                        disabled={selectedApt.status!=='booked'||busy}
-                      >
-                        <CalendarDays size={14}/> Agendado
-                      </button>
-                      <button
-                        type="button"
-                        className={'agenda-status-btn'+(selectedApt.status==='done'?' active-done':'')}
-                        disabled={!canEditSelectedApt||selectedApt.status!=='booked'||busy}
-                        onClick={()=>M({type:'finish',item:selectedApt})}
-                      >
-                        <Check size={14}/> Concluído
-                      </button>
-                      <button
-                        type="button"
-                        className={'agenda-status-btn'+(selectedApt.status==='absent'?' active-absent':'')}
-                        disabled={!canEditSelectedApt||selectedApt.status!=='booked'||busy}
-                        onClick={()=>{if(confirm('Registrar que o cliente não compareceu?'))mutate('cancel',{id:selectedApt.id,status:'absent'});}}
-                      >
-                        <X size={14}/> Não compareceu
-                      </button>
-                      <button
-                        type="button"
-                        className={'agenda-status-btn'+(selectedApt.status==='cancelled'?' active-cancelled':'')}
-                        disabled={!canEditSelectedApt||selectedApt.status!=='booked'||busy}
-                        onClick={()=>{if(confirm('Cancelar este agendamento?'))mutate('cancel',{id:selectedApt.id});}}
-                      >
-                        <Trash2 size={14}/> Cancelado
-                      </button>
-                    </div>
+                    {selectedApt.status==='booked'?(
+                      canEditSelectedApt?(
+                        <div style={{marginTop:4,display:'grid',gap:10}}>
+                          <button
+                            type="button"
+                            className="btn primary"
+                            style={{width:'100%',justifyContent:'center'}}
+                            disabled={busy}
+                            onClick={()=>{
+                              setFinishPayment(selectedApt.membership?'monthly':canPay?'full':'none');
+                              M({type:'finish',item:selectedApt});
+                            }}
+                          >
+                            <Check size={16}/> Concluiu
+                          </button>
 
-                    {canEditSelectedApt&&selectedApt.status==='booked'&&canPay&&(
-                      <>
-                        <span className="agenda-section-label">Pagamento rápido</span>
-                        <label style={{marginBottom:10}}>
-                          Forma de pagamento
-                          <select value={payMethod} onChange={e=>setPayMethod(e.target.value)}>
-                            {methods.map(([k,lbl])=><option key={k} value={k}>{lbl}</option>)}
-                          </select>
-                        </label>
-                        <button
-                          type="button"
-                          className="btn primary"
-                          style={{width:'100%'}}
-                          disabled={busy}
-                          onClick={()=>mutate('finish',{
-                            id:selectedApt.id,
-                            payment:selectedApt.membership?'monthly':'full',
-                            amount:selectedApt.price,
-                            method:payMethod,
-                            paid_on:today(),
-                            settles_on:today()
-                          })}
-                        >
-                          <Check size={16}/> Finalizar e registrar recebimento
-                        </button>
-                      </>
-                    )}
-
-                    {canEditSelectedApt&&selectedApt.status==='done'&&canPay&&selectedAptCharge&&selectedAptPaid<selectedAptCharge.amount&&(
-                      <button
-                        type="button"
-                        className="btn primary"
-                        style={{width:'100%',marginTop:8}}
-                        onClick={()=>M({type:'pay',item:selectedAptCharge})}
-                      >
-                        Receber saldo pendente ({money(selectedAptCharge.amount-selectedAptPaid)})
-                      </button>
-                    )}
-
-                    {canEditSelectedApt&&selectedApt.status==='booked'&&(
-                      <div className="agenda-QuickActions">
-                        <button type="button" className="btn small" onClick={()=>M({type:'finish',item:selectedApt})}>Finalizar</button>
-                        <button type="button" className="btn small" onClick={()=>{if(confirm('Remarcar ou transferir este atendimento?'))openBooking(selectedApt);}}><RefreshCw size={13}/> Remarcar / Transferir</button>
-                        <button type="button" className="btn small danger-outline" onClick={()=>{if(confirm('Cancelar este agendamento?'))mutate('cancel',{id:selectedApt.id});}}>Cancelar</button>
+                          <div className="agenda-status-grid">
+                            <button
+                              type="button"
+                              className="agenda-status-btn"
+                              disabled={busy}
+                              onClick={()=>openBooking(selectedApt)}
+                              style={{gridColumn:'1 / -1'}}
+                            >
+                              <RefreshCw size={14}/> Remarcar / Transferir
+                            </button>
+                            <button
+                              type="button"
+                              className="agenda-status-btn"
+                              disabled={busy}
+                              onClick={()=>{if(confirm('Registrar que o cliente não compareceu?'))mutate('cancel',{id:selectedApt.id,status:'absent'});}}
+                            >
+                              <X size={14}/> Não compareceu
+                            </button>
+                            <button
+                              type="button"
+                              className="agenda-status-btn"
+                              disabled={busy}
+                              onClick={()=>{if(confirm('Cancelar este agendamento?'))mutate('cancel',{id:selectedApt.id});}}
+                            >
+                              <Trash2 size={14}/> Cancelou
+                            </button>
+                          </div>
+                        </div>
+                      ):(
+                        <p className="kr-sub" style={{marginTop:10}}>Visualização somente leitura — atendimento pertencente a outro profissional.</p>
+                      )
+                    ):(
+                      <div style={{marginTop:8,display:'grid',gap:8}}>
+                        <span className={`kr-tag ${selectedApt.status==='done'?'emerald':selectedApt.status==='absent'?'warn':'danger'}`} style={{justifySelf:'start'}}>
+                          {selectedApt.status==='done'?'Concluído':selectedApt.status==='absent'?'Não compareceu':'Cancelado'}
+                        </span>
+                        {canEditSelectedApt&&selectedApt.status==='done'&&canPay&&selectedAptCharge&&selectedAptPaid<selectedAptCharge.amount&&(
+                          <button
+                            type="button"
+                            className="btn primary"
+                            style={{width:'100%'}}
+                            onClick={()=>M({type:'pay',item:selectedAptCharge})}
+                          >
+                            Receber saldo pendente ({money(selectedAptCharge.amount-selectedAptPaid)})
+                          </button>
+                        )}
                       </div>
-                    )}
-                    {!canEditSelectedApt&&selectedApt.status==='booked'&&(
-                      <p className="kr-sub" style={{marginTop:10}}>Visualização somente leitura — atendimento pertencente a outro profissional.</p>
                     )}
                   </aside>
                 )}
@@ -2086,7 +2066,7 @@ export default function Dashboard(){
               <h2>{{
                 client:'Novo cliente',
                 service:'Serviço',
-                finish:'Finalizar atendimento',
+                finish:'Concluir atendimento',
                 pay:'Registrar pagamento',
                 charge:'Novo lançamento',
                 product:'Cadastrar produto',
@@ -2114,9 +2094,60 @@ export default function Dashboard(){
               )}
               {modal.type==='finish'&&(
                 <>
-                  <p>{client(modal.item.client)} · {money(modal.item.price)}</p>
-                  <Select label="Situação do pagamento" name="payment" options={modal.item.membership?[['monthly','Incluído na mensalidade']]:canPay?[['full','Pagamento integral'],['partial','Pagamento parcial'],['none','Não pagou']]:[['none','Não pagou']]}/>
-                  {!modal.item.membership&&canPay&&<><Field label="Valor pago (preencher se parcial)" name="amount" type="number" value="0" min="0" step="0.01" required={false}/>{paymentFields}</>}
+                  <p style={{marginBottom:12}}>
+                    <strong>{client(modal.item.client,modal.item.client_name)}</strong> ·{' '}
+                    <strong>{modal.item.membership?'Incluído na mensalidade':money(modal.item.price)}</strong>
+                  </p>
+                  <input type="hidden" name="payment" value={finishPayment}/>
+                  {modal.item.membership?(
+                    <div className="notice" style={{marginBottom:12}}>
+                      Este atendimento faz parte do plano mensalista do cliente.
+                    </div>
+                  ):canPay?(
+                    <>
+                      <label style={{marginBottom:12}}>Como ficou o pagamento?
+                        <div className="agenda-status-grid" style={{marginTop:6}}>
+                          <button
+                            type="button"
+                            className={'agenda-status-btn'+(finishPayment==='full'?' active-done':'')}
+                            onClick={()=>setFinishPayment('full')}
+                          >
+                            <Check size={14}/> Pagou integral
+                          </button>
+                          <button
+                            type="button"
+                            className={'agenda-status-btn'+(finishPayment==='none'?' active-absent':'')}
+                            onClick={()=>setFinishPayment('none')}
+                          >
+                            <Clock size={14}/> Não pagou (pendente)
+                          </button>
+                          <button
+                            type="button"
+                            className={'agenda-status-btn'+(finishPayment==='partial'?' active-booked':'')}
+                            style={{gridColumn:'1 / -1'}}
+                            onClick={()=>setFinishPayment('partial')}
+                          >
+                            Pagamento parcial
+                          </button>
+                        </div>
+                      </label>
+                      {finishPayment==='partial'&&(
+                        <Field label="Valor pago agora (R$)" name="amount" type="number" min="0.01" step="0.01"/>
+                      )}
+                      {finishPayment!=='none'&&(
+                        paymentFields
+                      )}
+                      {finishPayment==='none'&&(
+                        <div className="notice" style={{marginBottom:10}}>
+                          O corte será concluído e o valor de <strong>{money(modal.item.price)}</strong> ficará em <strong>Pendentes</strong> para receber depois.
+                        </div>
+                      )}
+                    </>
+                  ):(
+                    <div className="notice" style={{marginBottom:10}}>
+                      O corte será marcado como concluído e o lançamento ficará pendente para conferência no caixa.
+                    </div>
+                  )}
                 </>
               )}
               {modal.type==='pay'&&(
