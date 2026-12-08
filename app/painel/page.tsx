@@ -1334,13 +1334,20 @@ export default function Dashboard(){
 
               <div className="agenda-workspace full-width">
                 <section className="card" style={{marginBottom:0,padding:'12px 14px'}}>
-                  <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,marginBottom:8,flexWrap:'wrap'}}>
-                    <small style={{color:'var(--muted)',flex:'1 1 160px'}}>
-                      {dragAptId
-                        ? 'Modo mover ativo: toque em outro horário agendado para trocar de lugar.'
-                        : 'Toque em um horário para abrir os detalhes.'}
-                    </small>
-                    <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+                  <div style={{display:'flex',flexDirection:'column',gap:6,marginBottom:8}}>
+                    <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8}}>
+                      <small style={{color:'var(--muted)',lineHeight:1.3}}>
+                        {dragAptId
+                          ? 'Modo mover ativo: toque em outro horário agendado para trocar de lugar.'
+                          : 'Toque em um horário para abrir os detalhes.'}
+                      </small>
+                      {!agendaExpanded&&(
+                        <button type="button" className="btn small" style={{flexShrink:0}} onClick={()=>setAgendaExpanded(true)} title="Ampliar agenda">
+                          <Maximize2 size={13}/> Ampliar
+                        </button>
+                      )}
+                    </div>
+                    <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8}}>
                       <button
                         type="button"
                         role="switch"
@@ -1354,11 +1361,6 @@ export default function Dashboard(){
                       {dragAptId&&(
                         <button type="button" className="btn small" onClick={()=>setDragAptId('')}>
                           Cancelar
-                        </button>
-                      )}
-                      {!agendaExpanded&&(
-                        <button type="button" className="btn small" onClick={()=>setAgendaExpanded(true)} title="Ampliar agenda">
-                          <Maximize2 size={13}/> Ampliar
                         </button>
                       )}
                     </div>
