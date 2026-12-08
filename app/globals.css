@@ -1322,6 +1322,17 @@ time,
   align-items: center;
 }
 
+.agenda-timeline {
+  max-height: 62dvh;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+  padding-right: 4px;
+}
+
+.agenda-fullscreen .agenda-timeline {
+  max-height: calc(100dvh - 175px);
+}
+
 .agenda-interval-pill {
   background: var(--bg);
   border: 1px dashed var(--line-strong);

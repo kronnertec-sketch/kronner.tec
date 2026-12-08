@@ -21,7 +21,7 @@ import {
   LayoutDashboard,CalendarDays,Users,Wallet,Bell,Settings,LogOut,Plus,
   ArrowUpRight,Copy,ChevronRight,ChevronLeft,Check,Scissors,Menu,FileBarChart,
   Repeat,HelpCircle,User,Clock,Tag,Coffee,X,CheckCircle2,XCircle,MessageCircle,
-  RefreshCw,Trash2,Lock,UserCog,CalendarPlus,CalendarX2,Sun,Sunset,Moon,Award,Maximize2,Minimize2
+  RefreshCw,Trash2,Lock,UserCog,CalendarPlus,CalendarX2,Sun,Sunset,Moon,Award,Maximize2,Minimize2,GripVertical
 } from 'lucide-react';
 import {useApi} from '@/lib/supabase';
 import {useAuth,useClerk,useSession,useUser} from '@clerk/react';
@@ -134,6 +134,10 @@ export default function Dashboard(){
     [dragOverAptId,setDragOverAptId]=useState<string>(''),
     [agendaExpanded,setAgendaExpanded]=useState<boolean>(false),
     touchSwapTimerRef=useRef<ReturnType<typeof setTimeout>|null>(null),
+    touchStartPosRef=useRef<{x:number;y:number}|null>(null),
+    timelineRef=useRef<HTMLDivElement|null>(null),
+    lastManualScrollRef=useRef<number>(0),
+    autoScrollingRef=useRef<boolean>(false),
     [memDraft,setMemDraft]=useState<Row>({professional:'',client:'',name:'',phone:'',frequency:'weekly',billing_mode:'after_cuts',due_day:'5',price:'',services:[],period:'morning',day:today(),time:''}),
     [storedNotices,setStoredNotices]=useState<Row[]>([]),
     [releasedBuffers,setReleasedBuffers]=useState<Record<string,boolean>>({}),
@@ -244,6 +248,67 @@ export default function Dashboard(){
       L(false);
     }
   }
+
+  const silentRefresh=useCallback(async()=>{
+    if(!isSignedIn||!session||onboarding||platformAdmin)return;
+    try{
+      const d=await call('workspace') as Workspace&{admin?:boolean;onboarding?:boolean;email?:string};
+      if(!d||d.admin||d.onboarding)return;
+      S(d);
+      void loadNotifications();
+    }catch{
+      // Non-blocking background sync
+    }
+  },[isSignedIn,session,onboarding,platformAdmin,call,loadNotifications]);
+
+  useEffect(()=>{
+    if(!isLoaded||!sessionLoaded||!isSignedIn||!session||!data?.shop?.active)return;
+    const onFocus=()=>{if(document.visibilityState==='visible')void silentRefresh();};
+    window.addEventListener('focus',onFocus);
+    document.addEventListener('visibilitychange',onFocus);
+    const iv=setInterval(()=>{
+      if(document.visibilityState==='visible'&&!modal&&!dragAptId&&(tab==='agenda'||tab==='overview')){
+        void silentRefresh();
+      }
+    },15000);
+    return()=>{
+      window.removeEventListener('focus',onFocus);
+      document.removeEventListener('visibilitychange',onFocus);
+      clearInterval(iv);
+    };
+  },[isLoaded,sessionLoaded,isSignedIn,session,data?.shop?.active,modal,dragAptId,tab,silentRefresh]);
+
+  // Auto-center the scrollable agenda timeline on the current/next appointment, pausing 30s after manual scroll
+  useEffect(()=>{
+    if(tab!=='agenda'||agendaRange!=='day'||!data?.shop?.active)return;
+    const shopTz=data.shop.cfg?.timezone||'America/Sao_Paulo';
+    if(date!==today(shopTz))return;
+
+    const centerTimeline=()=>{
+      const container=timelineRef.current;
+      if(!container||modal||selectedAptId||dragAptId)return;
+      if(Date.now()-lastManualScrollRef.current<30000)return;
+      const nowMs=Date.now();
+      const dayApts=(data.appointments||[])
+        .filter((a:Row)=>localDay(a.starts)===date&&(agendaChair==='all'||!a.professional||a.professional===agendaChair)&&a.status!=='cancelled')
+        .sort((a:Row,b:Row)=>a.starts.localeCompare(b.starts));
+      if(!dayApts.length)return;
+      const current=dayApts.find((a:Row)=>Date.parse(a.starts)<=nowMs&&Date.parse(a.ends)>=nowMs)
+        || dayApts.find((a:Row)=>Date.parse(a.starts)>nowMs)
+        || dayApts[dayApts.length-1];
+      if(!current)return;
+      const el=container.querySelector(`[data-apt-id="${current.id}"]`) as HTMLElement|null;
+      if(!el)return;
+      const targetTop=Math.max(0,el.offsetTop-container.clientHeight/2+el.clientHeight/2);
+      autoScrollingRef.current=true;
+      container.scrollTo({top:targetTop,behavior:'smooth'});
+      setTimeout(()=>{autoScrollingRef.current=false;},600);
+    };
+
+    const t0=setTimeout(centerTimeline,180);
+    const iv=setInterval(centerTimeline,10000);
+    return()=>{clearTimeout(t0);clearInterval(iv);};
+  },[tab,agendaRange,date,agendaChair,agendaExpanded,data?.appointments,data?.shop?.active,data?.shop?.cfg?.timezone,modal,selectedAptId,dragAptId]);
 
   useEffect(()=>{
     if(!isLoaded||!sessionLoaded)return;
@@ -1282,7 +1347,12 @@ export default function Dashboard(){
                     <Empty title="Um dia com espaço para novos clientes." text="Os horários livres aparecem automaticamente no link de agendamento ou você pode criar um agendamento manual apenas com nome e telefone."/>
                   ):(
                     <>
-                      <div className="agenda-timeline">
+                      <div
+                        className="agenda-timeline"
+                        ref={timelineRef}
+                        onScroll={()=>{if(!autoScrollingRef.current)lastManualScrollRef.current=Date.now();}}
+                        onTouchStart={()=>{lastManualScrollRef.current=Date.now();}}
+                      >
                       {filteredAppointments.map((a)=>{
                         const durationMins=Math.max(5,Math.round((Date.parse(a.ends)-Date.parse(a.starts))/60000));
                         const isSelected=selectedApt?.id===a.id;
@@ -1330,8 +1400,9 @@ export default function Dashboard(){
                                   }
                                 }}
                                 onDragEnd={()=>{setDragAptId('');setDragOverAptId('');}}
-                                onTouchStart={()=>{
+                                onTouchStart={e=>{
                                   if(a.status!=='booked'||!canReleaseBuffer)return;
+                                  if(e.touches[0])touchStartPosRef.current={x:e.touches[0].clientX,y:e.touches[0].clientY};
                                   if(touchSwapTimerRef.current)clearTimeout(touchSwapTimerRef.current);
                                   touchSwapTimerRef.current=setTimeout(()=>{
                                     setDragAptId(a.id);
@@ -1339,7 +1410,14 @@ export default function Dashboard(){
                                   },350);
                                 }}
                                 onTouchMove={e=>{
-                                  if(touchSwapTimerRef.current){clearTimeout(touchSwapTimerRef.current);touchSwapTimerRef.current=null;}
+                                  if(touchSwapTimerRef.current&&e.touches[0]&&touchStartPosRef.current){
+                                    const dx=Math.abs(e.touches[0].clientX-touchStartPosRef.current.x);
+                                    const dy=Math.abs(e.touches[0].clientY-touchStartPosRef.current.y);
+                                    if(dx>10||dy>10){
+                                      clearTimeout(touchSwapTimerRef.current);
+                                      touchSwapTimerRef.current=null;
+                                    }
+                                  }
                                   if(!dragAptId||!e.touches[0])return;
                                   const el=document.elementFromPoint(e.touches[0].clientX,e.touches[0].clientY)?.closest('[data-apt-id]');
                                   const tid=el?.getAttribute('data-apt-id')||'';
@@ -1392,6 +1470,30 @@ export default function Dashboard(){
                                 <div className="agenda-card-right">
                                   <span className={'badge '+st.cls}>{st.label}{a.membership?' · Mensalista':''}</span>
                                   <span className="badge neutral">{a.membership?'Incluído':money(a.price)}</span>
+                                  {a.status==='booked'&&canReleaseBuffer&&(
+                                    <button
+                                      type="button"
+                                      className="btn small"
+                                      title="Trocar horário com outro agendamento"
+                                      aria-label="Trocar horário"
+                                      style={{padding:'2px 6px',touchAction:'none'}}
+                                      onClick={e=>{
+                                        e.stopPropagation();
+                                        if(dragAptId===a.id){setDragAptId('');setDragOverAptId('');return;}
+                                        if(dragAptId&&dragAptId!==a.id){
+                                          const src=dragAptId;
+                                          setDragAptId('');
+                                          setDragOverAptId('');
+                                          void mutate('swap_appointments',{id1:src,id2:a.id},false);
+                                          return;
+                                        }
+                                        setDragAptId(a.id);
+                                        try{navigator.vibrate?.(20);}catch{}
+                                      }}
+                                    >
+                                      <GripVertical size={13}/> Trocar
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                             </div>
