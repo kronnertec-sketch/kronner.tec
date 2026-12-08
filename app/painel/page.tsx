@@ -133,11 +133,13 @@ export default function Dashboard(){
     [dragAptId,setDragAptId]=useState<string>(''),
     [dragOverAptId,setDragOverAptId]=useState<string>(''),
     [agendaExpanded,setAgendaExpanded]=useState<boolean>(false),
+    [autoCenter,setAutoCenter]=useState<boolean>(true),
     touchSwapTimerRef=useRef<ReturnType<typeof setTimeout>|null>(null),
     touchStartPosRef=useRef<{x:number;y:number}|null>(null),
     timelineRef=useRef<HTMLDivElement|null>(null),
     lastManualScrollRef=useRef<number>(0),
     autoScrollingRef=useRef<boolean>(false),
+    wasInteractingRef=useRef<boolean>(false),
     [memDraft,setMemDraft]=useState<Row>({professional:'',client:'',name:'',phone:'',frequency:'weekly',billing_mode:'after_cuts',due_day:'5',price:'',services:[],period:'morning',day:today(),time:''}),
     [storedNotices,setStoredNotices]=useState<Row[]>([]),
     [releasedBuffers,setReleasedBuffers]=useState<Record<string,boolean>>({}),
@@ -280,7 +282,12 @@ export default function Dashboard(){
 
   // Auto-center the scrollable agenda timeline on the current/next appointment, pausing 30s after manual scroll
   useEffect(()=>{
-    if(tab!=='agenda'||agendaRange!=='day'||!data?.shop?.active)return;
+    const isInteracting=Boolean(modal||selectedAptId||dragAptId);
+    if(wasInteractingRef.current&&!isInteracting){
+      lastManualScrollRef.current=0;
+    }
+    wasInteractingRef.current=isInteracting;
+    if(!autoCenter||isInteracting||tab!=='agenda'||agendaRange!=='day'||!data?.shop?.active)return;
     const shopTz=data.shop.cfg?.timezone||'America/Sao_Paulo';
     if(date!==today(shopTz))return;
 
@@ -308,7 +315,7 @@ export default function Dashboard(){
     const t0=setTimeout(centerTimeline,180);
     const iv=setInterval(centerTimeline,10000);
     return()=>{clearTimeout(t0);clearInterval(iv);};
-  },[tab,agendaRange,date,agendaChair,agendaExpanded,data?.appointments,data?.shop?.active,data?.shop?.cfg?.timezone,modal,selectedAptId,dragAptId]);
+  },[autoCenter,tab,agendaRange,date,agendaChair,agendaExpanded,data?.appointments,data?.shop?.active,data?.shop?.cfg?.timezone,modal,selectedAptId,dragAptId]);
 
   useEffect(()=>{
     if(!isLoaded||!sessionLoaded)return;
@@ -1246,11 +1253,18 @@ export default function Dashboard(){
           {tab==='agenda'&&(
             <div className={agendaExpanded?'agenda-fullscreen':undefined}>
               {agendaExpanded&&(
-                <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:8,gap:8}}>
+                <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:8,gap:8,flexWrap:'wrap'}}>
                   <strong style={{fontSize:16}}>Agenda ampliada</strong>
-                  <button type="button" className="btn small" onClick={()=>setAgendaExpanded(false)}>
-                    <Minimize2 size={14}/> Voltar
-                  </button>
+                  <div style={{display:'flex',alignItems:'center',gap:10}}>
+                    <label className="agenda-switch">
+                      <input type="checkbox" checked={autoCenter} onChange={e=>{const v=e.target.checked;if(v)lastManualScrollRef.current=0;setAutoCenter(v);}}/>
+                      <span className="agenda-switch-track" aria-hidden="true"/>
+                      <span>Auto-centralizar</span>
+                    </label>
+                    <button type="button" className="btn small" onClick={()=>setAgendaExpanded(false)}>
+                      <Minimize2 size={14}/> Voltar
+                    </button>
+                  </div>
                 </div>
               )}
               <div className="agenda-header-bar" style={{marginBottom:8}}>
@@ -1330,7 +1344,12 @@ export default function Dashboard(){
                         ? 'Modo troca ativo: toque ou solte sobre outro horário em aberto para trocar.'
                         : 'Toque em um horário para abrir os detalhes ou segure e arraste sobre outro para trocar.'}
                     </small>
-                    <div style={{display:'flex',gap:6,alignItems:'center'}}>
+                    <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+                      <label className="agenda-switch">
+                        <input type="checkbox" checked={autoCenter} onChange={e=>{const v=e.target.checked;if(v)lastManualScrollRef.current=0;setAutoCenter(v);}}/>
+                        <span className="agenda-switch-track" aria-hidden="true"/>
+                        <span>Auto-centralizar</span>
+                      </label>
                       {dragAptId&&(
                         <button type="button" className="btn small" onClick={()=>{setDragAptId('');setDragOverAptId('');}}>
                           Cancelar troca
