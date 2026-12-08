@@ -131,16 +131,8 @@ export default function Dashboard(){
     [manualDates,setManualDates]=useState<Array<{day:string;slots:Row[]}>>([]),
     [manualBusy,setManualBusy]=useState<boolean>(false),
     [dragAptId,setDragAptId]=useState<string>(''),
-    [dragOverAptId,setDragOverAptId]=useState<string>(''),
-    [dragPreview,setDragPreview]=useState<{label:string;x:number;y:number}|null>(null),
     [agendaExpanded,setAgendaExpanded]=useState<boolean>(false),
     [autoCenter,setAutoCenter]=useState<boolean>(true),
-    touchSwapTimerRef=useRef<ReturnType<typeof setTimeout>|null>(null),
-    dragPendingRef=useRef<{id:string;label:string;x:number;y:number;pointerType:string}|null>(null),
-    dragActiveRef=useRef<string>(''),
-    dragOverRef=useRef<string>(''),
-    suppressClickUntilRef=useRef<number>(0),
-    mutateRef=useRef<((action:string,payload:Row,close?:boolean)=>Promise<boolean>)|null>(null),
     refreshInFlightRef=useRef<boolean>(false),
     timelineRef=useRef<HTMLDivElement|null>(null),
     lastManualScrollRef=useRef<number>(0),
@@ -290,80 +282,6 @@ export default function Dashboard(){
       clearInterval(iv);
     };
   },[isLoaded,sessionLoaded,isSignedIn,session,data?.shop?.active,modal,dragAptId,silentRefresh]);
-
-  // Unified pointer-based drag-and-drop for agenda cards (works on desktop mouse, mobile touch, and tablet)
-  useEffect(()=>{
-    const cancelPending=()=>{
-      if(touchSwapTimerRef.current){clearTimeout(touchSwapTimerRef.current);touchSwapTimerRef.current=null;}
-      dragPendingRef.current=null;
-    };
-    const onPointerMove=(e:PointerEvent)=>{
-      const pending=dragPendingRef.current;
-      if(pending&&!dragActiveRef.current){
-        const dx=Math.abs(e.clientX-pending.x);
-        const dy=Math.abs(e.clientY-pending.y);
-        if(pending.pointerType==='mouse'&&(dx>6||dy>6)){
-          if(touchSwapTimerRef.current){clearTimeout(touchSwapTimerRef.current);touchSwapTimerRef.current=null;}
-          dragActiveRef.current=pending.id;
-          setDragAptId(pending.id);
-          setDragPreview({label:pending.label,x:e.clientX,y:e.clientY});
-        }else if(pending.pointerType!=='mouse'&&(dx>10||dy>10)){
-          cancelPending();
-          return;
-        }
-      }
-      if(!dragActiveRef.current)return;
-      setDragPreview(prev=>prev?{...prev,x:e.clientX,y:e.clientY}:null);
-      const container=timelineRef.current;
-      if(container){
-        const rect=container.getBoundingClientRect();
-        if(e.clientY<rect.top+48)container.scrollTop-=12;
-        else if(e.clientY>rect.bottom-48)container.scrollTop+=12;
-      }
-      const el=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-apt-id]') as HTMLElement|null;
-      const tid=el?.getAttribute('data-apt-id')||'';
-      const isBooked=el?.getAttribute('data-apt-booked')==='1';
-      if(tid&&isBooked&&tid!==dragActiveRef.current){
-        if(dragOverRef.current!==tid){
-          dragOverRef.current=tid;
-          setDragOverAptId(tid);
-        }
-      }else if(dragOverRef.current){
-        dragOverRef.current='';
-        setDragOverAptId('');
-      }
-    };
-    const onTouchMove=(e:TouchEvent)=>{
-      if(dragActiveRef.current){
-        e.preventDefault();
-      }
-    };
-    const onPointerEnd=()=>{
-      cancelPending();
-      if(!dragActiveRef.current)return;
-      const src=dragActiveRef.current;
-      const dst=dragOverRef.current;
-      dragActiveRef.current='';
-      dragOverRef.current='';
-      setDragPreview(null);
-      suppressClickUntilRef.current=Date.now()+400;
-      if(dst&&dst!==src){
-        setDragAptId('');
-        setDragOverAptId('');
-        void mutateRef.current?.('swap_appointments',{id1:src,id2:dst},false);
-      }
-    };
-    window.addEventListener('pointermove',onPointerMove);
-    window.addEventListener('touchmove',onTouchMove,{passive:false});
-    window.addEventListener('pointerup',onPointerEnd);
-    window.addEventListener('pointercancel',onPointerEnd);
-    return()=>{
-      window.removeEventListener('pointermove',onPointerMove);
-      window.removeEventListener('touchmove',onTouchMove);
-      window.removeEventListener('pointerup',onPointerEnd);
-      window.removeEventListener('pointercancel',onPointerEnd);
-    };
-  },[]);
 
   // Auto-center the scrollable agenda timeline on the current/next appointment, pausing 30s after manual scroll
   useEffect(()=>{
@@ -522,7 +440,6 @@ export default function Dashboard(){
       B(false);
     }
   };
-  mutateRef.current=mutate;
 
   const clientObj=(id:string)=>data?.clients.find(c=>c.id===id);
   const client=(id:string,fallbackName?:string|null)=>clientObj(id)?.name||fallbackName||'Cliente';
@@ -1418,20 +1335,25 @@ export default function Dashboard(){
               <div className="agenda-workspace full-width">
                 <section className="card" style={{marginBottom:0,padding:'12px 14px'}}>
                   <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,marginBottom:8,flexWrap:'wrap'}}>
-                    <small style={{color:'var(--muted)',flex:1,minWidth:180}}>
+                    <small style={{color:'var(--muted)',flex:'1 1 160px'}}>
                       {dragAptId
-                        ? 'Modo troca ativo: toque ou solte sobre outro horário em aberto para trocar.'
-                        : 'Toque em um horário para abrir os detalhes ou segure e arraste sobre outro para trocar.'}
+                        ? 'Modo mover ativo: toque em outro horário agendado para trocar de lugar.'
+                        : 'Toque em um horário para abrir os detalhes.'}
                     </small>
                     <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
-                      <label className="agenda-switch">
-                        <input type="checkbox" checked={autoCenter} onChange={e=>{const v=e.target.checked;if(v)lastManualScrollRef.current=0;setAutoCenter(v);}}/>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={autoCenter}
+                        className={'agenda-switch'+(autoCenter?' on':'')}
+                        onClick={()=>{const v=!autoCenter;if(v)lastManualScrollRef.current=0;setAutoCenter(v);}}
+                      >
                         <span className="agenda-switch-track" aria-hidden="true"/>
                         <span>Auto-centralizar</span>
-                      </label>
+                      </button>
                       {dragAptId&&(
-                        <button type="button" className="btn small" onClick={()=>{setDragAptId('');setDragOverAptId('');}}>
-                          Cancelar troca
+                        <button type="button" className="btn small" onClick={()=>setDragAptId('')}>
+                          Cancelar
                         </button>
                       )}
                       {!agendaExpanded&&(
@@ -1446,16 +1368,11 @@ export default function Dashboard(){
                   ):(
                     <>
                       <div
-                        className={'agenda-timeline'+(dragPreview?' is-dragging':'')}
+                        className="agenda-timeline"
                         ref={timelineRef}
                         onScroll={()=>{if(!autoScrollingRef.current)lastManualScrollRef.current=Date.now();}}
                         onTouchStart={()=>{lastManualScrollRef.current=Date.now();}}
                       >
-                      {dragPreview&&(
-                        <div className="agenda-drag-ghost" style={{left:dragPreview.x,top:dragPreview.y}}>
-                          Trocar: {dragPreview.label}
-                        </div>
-                      )}
                       {filteredAppointments.map((a)=>{
                         const durationMins=Math.max(5,Math.round((Date.parse(a.ends)-Date.parse(a.starts))/60000));
                         const isSelected=selectedApt?.id===a.id;
@@ -1479,51 +1396,30 @@ export default function Dashboard(){
                         const bufferEndIso=showBuffer
                           ?new Date(Date.parse(a.ends)+aptBufferMinutes*60000).toISOString()
                           :'';
-                        const isDragTarget=dragOverAptId===a.id&&dragAptId!==a.id;
+                        const isMoveTarget=Boolean(dragAptId)&&dragAptId!==a.id&&a.status==='booked';
                         return (
                           <div key={a.id}>
                             <div className="agenda-slot-item">
                               <div className="agenda-time-col">{at(a.starts)}</div>
-                                <div
+                              <div
                                 role="button"
                                 tabIndex={0}
                                 data-apt-id={a.id}
-                                data-apt-booked={a.status==='booked'?'1':'0'}
-                                onContextMenu={e=>{if(a.status==='booked'&&canReleaseBuffer)e.preventDefault();}}
-                                onPointerDown={e=>{
-                                  if(a.status!=='booked'||!canReleaseBuffer)return;
-                                  if(e.pointerType==='mouse'&&e.button!==0)return;
-                                  if((e.target as HTMLElement).closest('button'))return;
-                                  if(e.pointerType==='mouse')e.preventDefault();
-                                  const label=`${at(a.starts)} · ${client(a.client,a.client_name)}`;
-                                  dragPendingRef.current={id:a.id,label,x:e.clientX,y:e.clientY,pointerType:e.pointerType};
-                                  if(touchSwapTimerRef.current)clearTimeout(touchSwapTimerRef.current);
-                                  touchSwapTimerRef.current=setTimeout(()=>{
-                                    if(!dragPendingRef.current||dragPendingRef.current.id!==a.id)return;
-                                    dragActiveRef.current=a.id;
-                                    setDragAptId(a.id);
-                                    setDragPreview({label,x:dragPendingRef.current.x,y:dragPendingRef.current.y});
-                                    try{navigator.vibrate?.(25);}catch{}
-                                  },250);
-                                }}
                                 onClick={()=>{
-                                  if(Date.now()<suppressClickUntilRef.current)return;
                                   if(dragAptId){
                                     if(dragAptId!==a.id&&a.status==='booked'){
                                       const src=dragAptId;
                                       setDragAptId('');
-                                      setDragOverAptId('');
                                       void mutate('swap_appointments',{id1:src,id2:a.id},false);
                                     }else{
                                       setDragAptId('');
-                                      setDragOverAptId('');
                                     }
                                     return;
                                   }
                                   setSelectedAptId(isSelected?'':a.id);
                                 }}
                                 onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelectedAptId(isSelected?'':a.id);}}}
-                                className={'agenda-card status-'+a.status+(isSelected?' selected-apt':'')+(a.status==='booked'&&canReleaseBuffer?' can-drag':'')+(dragAptId===a.id?' is-dragging-source':'')+(isDragTarget?' is-drag-target':'')}
+                                className={'agenda-card status-'+a.status+(isSelected?' selected-apt':'')+(dragAptId===a.id?' is-moving-source':'')+(isMoveTarget?' is-move-target':'')}
                               >
                                 <div className="agenda-card-main">
                                   <span className="agenda-card-avatar"><User size={16}/></span>
@@ -1542,25 +1438,23 @@ export default function Dashboard(){
                                   {a.status==='booked'&&canReleaseBuffer&&(
                                     <button
                                       type="button"
-                                      className="btn small"
-                                      title="Trocar horário com outro agendamento"
-                                      aria-label="Trocar horário"
-                                      style={{padding:'2px 6px',touchAction:'none'}}
+                                      className={'btn small'+(dragAptId===a.id?' primary':'')}
+                                      title="Mover este horário trocando de lugar com outro agendamento"
+                                      aria-label="Mover horário"
+                                      style={{padding:'2px 8px'}}
                                       onClick={e=>{
                                         e.stopPropagation();
-                                        if(dragAptId===a.id){setDragAptId('');setDragOverAptId('');return;}
+                                        if(dragAptId===a.id){setDragAptId('');return;}
                                         if(dragAptId&&dragAptId!==a.id){
                                           const src=dragAptId;
                                           setDragAptId('');
-                                          setDragOverAptId('');
                                           void mutate('swap_appointments',{id1:src,id2:a.id},false);
                                           return;
                                         }
                                         setDragAptId(a.id);
-                                        try{navigator.vibrate?.(20);}catch{}
                                       }}
                                     >
-                                      <GripVertical size={13}/> Trocar
+                                      <GripVertical size={13}/> {dragAptId===a.id?'Movendo...':'Mover'}
                                     </button>
                                   )}
                                 </div>

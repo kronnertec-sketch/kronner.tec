@@ -10046,6 +10046,7 @@ textarea {
 
 .agenda-switch {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
   gap: 7px;
   cursor: pointer;
@@ -10053,19 +10054,18 @@ textarea {
   font-size: 12px;
   font-weight: 500;
   color: var(--ink-soft, #4b5563);
+  background: transparent;
+  border: none;
+  padding: 4px 2px;
   margin: 0;
-}
-.agenda-switch input {
-  position: absolute;
-  opacity: 0;
-  width: 0;
-  height: 0;
-  pointer-events: none;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .agenda-switch-track {
+  display: inline-block;
   position: relative;
-  width: 34px;
-  height: 19px;
+  width: 36px;
+  height: 20px;
   border-radius: 999px;
   background: #cbd5e1;
   transition: background-color 160ms ease;
@@ -10076,58 +10076,30 @@ textarea {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   border-radius: 999px;
   background: #ffffff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
   transition: transform 160ms ease;
 }
-.agenda-switch input:checked + .agenda-switch-track {
+.agenda-switch.on .agenda-switch-track {
   background: var(--accent, #0d6e52);
 }
-.agenda-switch input:checked + .agenda-switch-track::after {
-  transform: translateX(15px);
+.agenda-switch.on .agenda-switch-track::after {
+  transform: translateX(16px);
 }
-.agenda-switch input:focus-visible + .agenda-switch-track {
+.agenda-switch:focus-visible .agenda-switch-track {
   outline: 2px solid var(--accent, #0d6e52);
   outline-offset: 2px;
 }
 
-.agenda-card,
-.agenda-card * {
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
-}
-.agenda-card.can-drag {
-  cursor: grab;
-}
-.agenda-card.is-dragging-source {
-  cursor: grabbing;
+.agenda-card.is-moving-source {
   outline: 2px solid var(--accent, #0d6e52);
-  opacity: 0.65;
-  transform: scale(0.985);
+  outline-offset: 1px;
+  background: rgba(13, 110, 82, 0.06);
 }
-.agenda-card.is-drag-target {
-  outline: 2px dashed var(--accent, #0d6e52);
-  outline-offset: 2px;
-  background: rgba(13, 110, 82, 0.08);
-}
-.agenda-timeline.is-dragging {
-  touch-action: none;
-}
-.agenda-drag-ghost {
-  position: fixed;
-  z-index: 9999;
-  pointer-events: none;
-  transform: translate(-50%, -120%);
-  background: var(--accent, #0d6e52);
-  color: #ffffff;
-  font-size: 12px;
-  font-weight: 600;
-  padding: 6px 12px;
-  border-radius: 999px;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
-  white-space: nowrap;
+.agenda-card.is-move-target {
+  outline: 1.5px dashed var(--accent, #0d6e52);
+  outline-offset: 1px;
 }
