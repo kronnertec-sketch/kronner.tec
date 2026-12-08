@@ -130,6 +130,9 @@ export default function Dashboard(){
     [slots,SL]=useState<Row[]>([]),
     [manualDates,setManualDates]=useState<Array<{day:string;slots:Row[]}>>([]),
     [manualBusy,setManualBusy]=useState<boolean>(false),
+    [dragAptId,setDragAptId]=useState<string>(''),
+    [dragOverAptId,setDragOverAptId]=useState<string>(''),
+    [memDraft,setMemDraft]=useState<Row>({professional:'',client:'',name:'',phone:'',frequency:'weekly',billing_mode:'after_cuts',due_day:'5',price:'',services:[],period:'morning',day:today(),time:''}),
     [storedNotices,setStoredNotices]=useState<Row[]>([]),
     [releasedBuffers,setReleasedBuffers]=useState<Record<string,boolean>>({}),
     [whatsappShortcutDone,setWhatsappShortcutDone]=useState<boolean>(true),
@@ -286,8 +289,12 @@ export default function Dashboard(){
   },[selectedAptId,modal]);
 
   useEffect(()=>{
-    const prof=(role==='employee'&&modal?.type==='booking')?(identity.id||ownerChair):(booking.professional||ownerChair||data?.professionals?.[0]?.id);
-    if(!modal||!['booking','move'].includes(modal.type)||!data||!booking.services?.length||!prof){
+    const isMem=modal?.type==='membership';
+    const activeSvcs=isMem?memDraft.services:booking.services;
+    const activePeriod=isMem?memDraft.period:booking.period;
+    const activeDay=isMem?memDraft.day:booking.day;
+    const prof=(role==='employee'&&modal?.type==='booking')?(identity.id||ownerChair):((isMem?memDraft.professional:booking.professional)||ownerChair||data?.professionals?.[0]?.id);
+    if(!modal||!['booking','move','membership'].includes(modal.type)||!data||!activeSvcs?.length||!prof){
       SL([]);
       setManualDates([]);
       return;
@@ -295,13 +302,13 @@ export default function Dashboard(){
     let active=true;
     if(modal.type==='move'){
       setManualBusy(true);
-      call('team:slots',{professional:prof,services:booking.services,day:booking.day,period:booking.period})
+      call('team:slots',{professional:prof,services:activeSvcs,day:activeDay,period:activePeriod})
         .then(s=>{if(active){SL(Array.isArray(s)?s:[]);}})
         .catch(e=>{if(active)E(e.message);})
         .finally(()=>{if(active)setManualBusy(false);});
       return()=>{active=false;};
     }
-    // For manual booking: load calendar availability across upcoming days just like client /b/[slug]
+    // For manual booking & membership: load calendar availability across upcoming days just like client /b/[slug]
     setManualBusy(true);
     setManualDates([]);
     SL([]);
@@ -320,7 +327,7 @@ export default function Dashboard(){
         const batch=await Promise.all(
           allDays.slice(i,i+7).map(async(d)=>{
             try{
-              const res=await call('team:slots',{professional:prof,services:booking.services,day:d,period:booking.period});
+              const res=await call('team:slots',{professional:prof,services:activeSvcs,day:d,period:activePeriod});
               return{day:d,slots:Array.isArray(res)?res:[]};
             }catch{
               return{day:d,slots:[]};
@@ -330,7 +337,7 @@ export default function Dashboard(){
         collected.push(...batch);
         if(active){
           setManualDates([...collected]);
-          const matched=collected.find(x=>x.day===bookingDayRef.current);
+          const matched=collected.find(x=>x.day===(isMem?memDraft.day:bookingDayRef.current));
           if(matched)SL(matched.slots);
         }
       }
@@ -338,7 +345,7 @@ export default function Dashboard(){
       .catch(e=>{if(active)E((e as Error).message);})
       .finally(()=>{if(active)setManualBusy(false);});
     return()=>{active=false;};
-  },[modal?.type,booking.professional,booking.period,booking.services,modal?.type==='move'?booking.day:'',data?.shop.slug,ownerChair,role,identity.id,call]);
+  },[modal?.type,booking.professional,booking.period,booking.services,memDraft.professional,memDraft.period,memDraft.services,modal?.type==='move'?booking.day:'',data?.shop.slug,ownerChair,role,identity.id,call]);
 
   const mutate=async(action:string,payload:Row,close=true)=>{
     B(true);E('');
@@ -633,13 +640,25 @@ export default function Dashboard(){
           p.day=Number(p.day);
           await mutate('recurring',p);
           break;
-        case 'membership':
-          p.price=cents(p.price);
-          p.weekday=Number(p.weekday);
-          p.due_day=Number(p.due_day);
-          p.services=new FormData(e.currentTarget).getAll('services');
-          await mutate('membership',p);
+        case 'membership': {
+          const prof=memDraft.professional||ownerChair||data?.professionals?.[0]?.id||'';
+          const rawPhone=String(memDraft.phone||'').trim();
+          const weekday=new Date((memDraft.day||today())+'T12:00:00Z').getUTCDay();
+          await mutate('membership',{
+            professional:prof,
+            client:String(memDraft.client||''),
+            name:String(memDraft.name||'').trim(),
+            phone:rawPhone?phone(rawPhone):'',
+            frequency:memDraft.frequency||'weekly',
+            billing_timing:memDraft.billing_mode==='fixed_day'?'before':'after',
+            due_day:memDraft.billing_mode==='fixed_day'?Math.max(1,Math.min(28,Number(memDraft.due_day||5))):0,
+            price:cents(memDraft.price),
+            weekday,
+            time:memDraft.time,
+            services:memDraft.services,
+          });
           break;
+        }
         case 'booking':
         case 'move': {
           const prof=(role==='employee'&&modal.type==='booking')?(identity.id||ownerChair):(booking.professional||ownerChair||data?.professionals?.[0]?.id);
@@ -1226,12 +1245,16 @@ export default function Dashboard(){
                 )}
               </div>
 
-              <div className={'agenda-workspace'+(selectedApt?'':' full-width')}>
+              <div className="agenda-workspace full-width">
                 <section className="card" style={{marginBottom:0}}>
                   {!filteredAppointments.length?(
                     <Empty title="Um dia com espaço para novos clientes." text="Os horários livres aparecem automaticamente no link de agendamento ou você pode criar um agendamento manual apenas com nome e telefone."/>
                   ):(
-                    <div className="agenda-timeline">
+                    <>
+                      <small style={{display:'block',marginBottom:10,color:'var(--muted)'}}>
+                        Toque em um horário para abrir os detalhes ou arraste um agendamento sobre outro para trocar os horários.
+                      </small>
+                      <div className="agenda-timeline">
                       {filteredAppointments.map((a)=>{
                         const durationMins=Math.max(5,Math.round((Date.parse(a.ends)-Date.parse(a.starts))/60000));
                         const isSelected=selectedApt?.id===a.id;
@@ -1255,6 +1278,7 @@ export default function Dashboard(){
                         const bufferEndIso=showBuffer
                           ?new Date(Date.parse(a.ends)+aptBufferMinutes*60000).toISOString()
                           :'';
+                        const isDragTarget=dragOverAptId===a.id&&dragAptId!==a.id;
                         return (
                           <div key={a.id}>
                             <div className="agenda-slot-item">
@@ -1262,9 +1286,25 @@ export default function Dashboard(){
                               <div
                                 role="button"
                                 tabIndex={0}
+                                draggable={a.status==='booked'&&canReleaseBuffer}
+                                onDragStart={()=>{if(a.status==='booked'&&canReleaseBuffer)setDragAptId(a.id);}}
+                                onDragOver={e=>{if(dragAptId&&dragAptId!==a.id&&a.status==='booked')e.preventDefault();}}
+                                onDragEnter={()=>{if(dragAptId&&dragAptId!==a.id&&a.status==='booked')setDragOverAptId(a.id);}}
+                                onDragLeave={()=>{if(dragOverAptId===a.id)setDragOverAptId('');}}
+                                onDrop={e=>{
+                                  e.preventDefault();
+                                  const src=dragAptId;
+                                  setDragAptId('');
+                                  setDragOverAptId('');
+                                  if(src&&src!==a.id&&a.status==='booked'){
+                                    void mutate('swap_appointments',{id1:src,id2:a.id},false);
+                                  }
+                                }}
+                                onDragEnd={()=>{setDragAptId('');setDragOverAptId('');}}
                                 onClick={()=>setSelectedAptId(isSelected?'':a.id)}
                                 onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelectedAptId(isSelected?'':a.id);}}}
                                 className={'agenda-card status-'+a.status+(isSelected?' selected-apt':'')}
+                                style={isDragTarget?{outline:'2px dashed var(--accent, #0d6e52)',outlineOffset:2}:undefined}
                               >
                                 <div className="agenda-card-main">
                                   <span className="agenda-card-avatar"><User size={16}/></span>
@@ -1309,11 +1349,20 @@ export default function Dashboard(){
                         );
                       })}
                     </div>
+                    </>
                   )}
                 </section>
 
                 {selectedApt&&(
-                  <aside className="agenda-inspector" aria-label="Detalhes do agendamento">
+                  <div className="overlay" onClick={()=>setSelectedAptId('')}>
+                    <aside
+                      className="agenda-inspector"
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label="Detalhes do agendamento"
+                      onClick={e=>e.stopPropagation()}
+                      style={{maxWidth:460,width:'100%',maxHeight:'90dvh',overflowY:'auto'}}
+                    >
                     <div className="agenda-inspector-head">
                       <h2>{client(selectedApt.client,selectedApt.client_name)}</h2>
                       <button type="button" className="close" aria-label="Fechar detalhes" onClick={()=>setSelectedAptId('')}><X size={16}/></button>
@@ -1425,6 +1474,7 @@ export default function Dashboard(){
                       </div>
                     )}
                   </aside>
+                  </div>
                 )}
               </div>
 
@@ -2211,22 +2261,231 @@ export default function Dashboard(){
                   <small>Despesas fixas são geradas como previsão e só saem do caixa quando pagas.</small>
                 </>
               )}
-              {modal.type==='membership'&&(
-                <>
-                  <Select label="Cadeira responsável" name="professional" options={data.professionals.map(p=>[p.id,p.name])}/>
-                  <Select label="Cliente" name="client" options={data.clients.map(c=>[c.id,c.name])}/>
-                  <div className="form-grid">
-                    <Select label="Frequência dos cortes" name="frequency" options={[['weekly','Semanal (4 cortes/mês)'],['biweekly','Quinzenal (2 a 3 cortes/mês)']]}/>
-                    <Select label="Momento da cobrança" name="billing_timing" options={[['after','Cobrar após os cortes / fim do mês'],['before','Cobrar antes (pré-pago ao fechar o mês)']]}/>
-                    <Select label="Dia fixo" name="weekday" options={days.map((d,i)=>[String(i),d])}/>
-                    <Field label="Horário fixo" name="time" type="time"/>
-                    <Field label="Mensalidade (R$)" name="price" type="number" min="0" step="0.01"/>
-                    <Field label="Dia de vencimento (0 = automático)" name="due_day" type="number" min="0" max="28" value="0"/>
-                  </div>
-                  <h3>Serviços incluídos em cada visita</h3>
-                  {data.services.filter(s=>s.active).map(s=><label className="checkbox" key={s.id}><input type="checkbox" name="services" value={s.id}/>{s.name}</label>)}
-                </>
-              )}
+              {modal.type==='membership'&&(()=>{
+                const mNameQ=String(memDraft.name||'').trim().toLocaleLowerCase('pt-BR');
+                const mPhoneQ=String(memDraft.phone||'').replace(/\D/g,'');
+                const mMatches=!memDraft.client&&registeredClients.length>0&&(mNameQ.length>0||mPhoneQ.length>=3)
+                  ? registeredClients.filter(c=>
+                      (mNameQ&&c.name.toLocaleLowerCase('pt-BR').includes(mNameQ))||
+                      (mPhoneQ.length>=3&&String(c.phone||'').replace(/\D/g,'').includes(mPhoneQ))
+                    ).slice(0,5)
+                  : !memDraft.client&&registeredClients.length>0&&!mNameQ&&!mPhoneQ
+                    ? registeredClients.slice(0,4)
+                    : [];
+                const targetCuts=memDraft.frequency==='biweekly'?2:4;
+                return (
+                  <>
+                    {data.professionals.length>1&&(
+                      <label>Profissional responsável
+                        <select value={memDraft.professional||ownerChair||data.professionals[0]?.id||''} onChange={e=>setMemDraft({...memDraft,professional:e.target.value,time:''})}>
+                          {data.professionals.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+                        </select>
+                      </label>
+                    )}
+
+                    <div style={{marginBottom:14}}>
+                      <div className="form-grid">
+                        <label>Nome do cliente *
+                          <input
+                            required
+                            minLength={2}
+                            placeholder="Digite para buscar ou novo cliente..."
+                            value={memDraft.name||''}
+                            onChange={e=>setMemDraft({...memDraft,client:'',name:e.target.value})}
+                          />
+                        </label>
+                        <label>Telefone (opcional)
+                          <input
+                            type="tel"
+                            placeholder="(34) 99999-9999 (opcional)"
+                            value={memDraft.phone||''}
+                            onChange={e=>setMemDraft({...memDraft,client:'',phone:e.target.value})}
+                          />
+                        </label>
+                      </div>
+                      {memDraft.client?(
+                        <div className="notice success-notice" style={{margin:'8px 0 0',display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,flexWrap:'wrap'}}>
+                          <span>Cliente cadastrado selecionado: <strong>{memDraft.name}</strong></span>
+                          <button type="button" className="btn small" onClick={()=>setMemDraft({...memDraft,client:'',name:'',phone:''})}>
+                            Trocar / Digitar outro
+                          </button>
+                        </div>
+                      ):mMatches.length>0?(
+                        <div className="kr-autocomplete-box" role="listbox" aria-label="Clientes cadastrados">
+                          <small className="kr-autocomplete-head">Clientes cadastrados (clique para importar, ou continue digitando):</small>
+                          <div className="kr-autocomplete-list">
+                            {mMatches.map(c=>(
+                              <button
+                                type="button"
+                                key={c.id}
+                                className="kr-autocomplete-item"
+                                onClick={()=>setMemDraft({...memDraft,client:c.id,name:c.name,phone:c.phone})}
+                              >
+                                <span><strong>{c.name}</strong>{c.phone?` · ${c.phone}`:''}</span>
+                                <span className="kr-tag emerald">Importar</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ):null}
+                    </div>
+
+                    <div className="form-grid" style={{marginBottom:12}}>
+                      <label>Frequência dos cortes
+                        <select value={memDraft.frequency} onChange={e=>setMemDraft({...memDraft,frequency:e.target.value})}>
+                          <option value="weekly">Semanal (4 cortes/mês)</option>
+                          <option value="biweekly">Quinzenal (2 cortes/mês)</option>
+                        </select>
+                      </label>
+                      <label>Valor da mensalidade (R$) *
+                        <input
+                          required
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          placeholder="Ex.: 140,00"
+                          value={memDraft.price}
+                          onChange={e=>setMemDraft({...memDraft,price:e.target.value})}
+                        />
+                      </label>
+                    </div>
+
+                    <div style={{marginBottom:14}}>
+                      <label style={{marginBottom:6}}>Modo de cobrança</label>
+                      <div className="agenda-status-grid">
+                        <button
+                          type="button"
+                          className={'agenda-status-btn'+(memDraft.billing_mode==='after_cuts'?' active-done':'')}
+                          onClick={()=>setMemDraft({...memDraft,billing_mode:'after_cuts'})}
+                        >
+                          <Check size={14}/> Após concluir {targetCuts} cortes
+                        </button>
+                        <button
+                          type="button"
+                          className={'agenda-status-btn'+(memDraft.billing_mode==='fixed_day'?' active-booked':'')}
+                          onClick={()=>setMemDraft({...memDraft,billing_mode:'fixed_day'})}
+                        >
+                          <CalendarDays size={14}/> Dia fixo no mês
+                        </button>
+                      </div>
+                      {memDraft.billing_mode==='fixed_day'&&(
+                        <label style={{marginTop:8,maxWidth:220}}>Dia fixo de vencimento (1 a 28)
+                          <input
+                            type="number"
+                            required
+                            min={1}
+                            max={28}
+                            value={memDraft.due_day}
+                            onChange={e=>setMemDraft({...memDraft,due_day:e.target.value})}
+                          />
+                        </label>
+                      )}
+                    </div>
+
+                    <div style={{marginBottom:14}}>
+                      <h3 style={{marginBottom:8}}>1. Serviços incluídos em cada visita</h3>
+                      <div className="service-list">
+                        {data.services.filter(s=>s.active).map(s=>{
+                          const isPicked=memDraft.services.includes(s.id);
+                          return (
+                            <button
+                              key={s.id}
+                              type="button"
+                              className={'service '+(isPicked?'selected':'')}
+                              onClick={()=>{
+                                const next=isPicked
+                                  ? memDraft.services.filter((id:string)=>id!==s.id)
+                                  : [...memDraft.services,s.id];
+                                setMemDraft({...memDraft,services:next,time:''});
+                              }}
+                            >
+                              <span className="check">{isPicked?<Check size={13} strokeWidth={2.5}/>:<Plus size={13}/>}</span>
+                              <span>
+                                <strong>{s.name}</strong>
+                                <small><Clock size={11} style={{verticalAlign:'-1px',marginRight:4}}/>{s.duration} min</small>
+                              </span>
+                              <b>{money(s.price)}</b>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {memDraft.services.length>0&&(
+                      <div style={{marginBottom:14}}>
+                        <h3 style={{marginBottom:8}}>2. Período</h3>
+                        <div className="periods">
+                          {([
+                            {key:'morning',label:'Manhã',Icon:Sun},
+                            {key:'afternoon',label:'Tarde',Icon:Sunset},
+                            {key:'night',label:'Noite',Icon:Moon},
+                          ] as const).map(({key,label,Icon})=>(
+                            <button
+                              key={key}
+                              type="button"
+                              className={'period '+(memDraft.period===key?'selected':'')}
+                              onClick={()=>setMemDraft({...memDraft,period:key,time:''})}
+                            >
+                              <span className="period-icon"><Icon size={18} strokeWidth={1.85}/></span>
+                              <strong>{label}</strong>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {memDraft.services.length>0&&(
+                      <div>
+                        <h3 style={{marginBottom:6}}>3. Escolha o dia e o horário fixo</h3>
+                        <p className="kr-sub" style={{marginBottom:8}}>
+                          {manualBusy?'Consultando horários disponíveis…':'Dias em verde têm horário livre. Ao escolher um dia e horário, o mensalista será marcado naquele dia da semana.'}
+                        </p>
+                        <div className="calendar">
+                          {manualDates.map(d=>(
+                            <button
+                              key={d.day}
+                              type="button"
+                              disabled={!d.slots.length}
+                              className={(d.slots.length?'available ':'')+(memDraft.day===d.day?'selected':'')}
+                              onClick={()=>{
+                                setMemDraft({...memDraft,day:d.day,time:''});
+                                SL(d.slots);
+                              }}
+                            >
+                              <small>{days[new Date(d.day+'T12:00:00Z').getUTCDay()].slice(0,3)}</small>
+                              <strong>{d.day.slice(8)}</strong>
+                              <small>{d.day.slice(5,7)}</small>
+                            </button>
+                          ))}
+                        </div>
+                        {memDraft.day&&(
+                          <div className="booking-slots-block" style={{marginTop:12}}>
+                            <h4 style={{margin:'0 0 8px'}}>Horários em {memDraft.day.split('-').reverse().join('/')}</h4>
+                            {slots.length>0?(
+                              <div className="slots">
+                                {slots.map(s=>(
+                                  <button
+                                    key={s.start}
+                                    type="button"
+                                    className={'btn '+(memDraft.time===s.label?'primary':'')}
+                                    onClick={()=>setMemDraft({...memDraft,time:s.label})}
+                                  >
+                                    {s.label}
+                                  </button>
+                                ))}
+                              </div>
+                            ):(
+                              <small style={{display:'block'}}>
+                                {manualBusy?'Buscando horários…':'Nenhum horário disponível neste dia e período.'}
+                              </small>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
               {['booking','move'].includes(modal.type)&&(
                 <>
                   {(isManager||modal.type==='move')&&data.professionals.length>1&&(

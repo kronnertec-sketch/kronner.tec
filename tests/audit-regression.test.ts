@@ -400,3 +400,13 @@ test('Referral click API, R$ 129,90 pricing & trialing plan display invariants',
   assert.ok(sql.includes("when sub.status = 'active'") && sql.includes('12990'), 'Partner dashboard must show 0 for trialing and 12990 for active base plan');
   assert.ok(webhook.includes('`invoice:${invoice.id}`') && webhook.includes('if (commErr)'), 'Webhook must deduplicate invoice_paid by invoice id and propagate commission RPC errors');
 });
+
+test('Agenda swap_appointments & flexible membership invariants', () => {
+  const sql = fs.readFileSync(
+    path.join(process.cwd(), 'supabase/migrations/20261208000000_swap_appointments_and_membership_flex.sql'),
+    'utf8'
+  );
+  assert.ok(sql.includes("action = ''swap_appointments''"), 'API must support swap_appointments');
+  assert.ok(sql.includes("apt1.status <> ''booked'' or apt2.status <> ''booked''"), 'swap_appointments must require both appointments to be booked');
+  assert.ok(sql.includes("m_phone <> ''"), 'membership must allow optional phone for unregistered walk-in clients');
+});
