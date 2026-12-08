@@ -38,6 +38,19 @@ function formatBrPhoneDisplay(raw: string | null | undefined): string {
   return digits || String(raw);
 }
 
+function formatBrPhoneInput(raw: string): string {
+  let digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('55') && digits.length >= 12) {
+    digits = digits.slice(2);
+  }
+  digits = digits.slice(0, 11);
+  if (digits.length === 0) return '';
+  if (digits.length <= 2) return `(${digits}`;
+  if (digits.length <= 6) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+  if (digits.length <= 10) return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+  return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+}
+
 export default function Booking({ params }: { params: Promise<{ slug: string }> }) {
   const { slug: rawSlug } = use(params);
   const slug = (() => {
@@ -669,11 +682,12 @@ export default function Booking({ params }: { params: Promise<{ slug: string }> 
                       <div className="booking-input-clearable">
                         <input
                           type="tel"
-                          inputMode="tel"
+                          inputMode="numeric"
                           autoComplete="tel"
+                          maxLength={15}
                           placeholder="(34) 99999-9999"
                           value={profile.phone}
-                          onChange={(e) => F({ ...profile, phone: e.target.value })}
+                          onChange={(e) => F({ ...profile, phone: formatBrPhoneInput(e.target.value) })}
                         />
                         {profile.phone && (
                           <button
