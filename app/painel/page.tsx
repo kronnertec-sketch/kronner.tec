@@ -21,7 +21,7 @@ import {
   LayoutDashboard,CalendarDays,Users,Wallet,Bell,Settings,LogOut,Plus,
   ArrowUpRight,Copy,ChevronRight,ChevronLeft,Check,Scissors,Menu,FileBarChart,
   Repeat,HelpCircle,User,Clock,Tag,Coffee,X,CheckCircle2,XCircle,MessageCircle,
-  RefreshCw,Trash2,Lock,UserCog,CalendarPlus,CalendarX2,Sun,Sunset,Moon,Award
+  RefreshCw,Trash2,Lock,UserCog,CalendarPlus,CalendarX2,Sun,Sunset,Moon,Award,Maximize2,Minimize2
 } from 'lucide-react';
 import {useApi} from '@/lib/supabase';
 import {useAuth,useClerk,useSession,useUser} from '@clerk/react';
@@ -132,6 +132,8 @@ export default function Dashboard(){
     [manualBusy,setManualBusy]=useState<boolean>(false),
     [dragAptId,setDragAptId]=useState<string>(''),
     [dragOverAptId,setDragOverAptId]=useState<string>(''),
+    [agendaExpanded,setAgendaExpanded]=useState<boolean>(false),
+    touchSwapTimerRef=useRef<ReturnType<typeof setTimeout>|null>(null),
     [memDraft,setMemDraft]=useState<Row>({professional:'',client:'',name:'',phone:'',frequency:'weekly',billing_mode:'after_cuts',due_day:'5',price:'',services:[],period:'morning',day:today(),time:''}),
     [storedNotices,setStoredNotices]=useState<Row[]>([]),
     [releasedBuffers,setReleasedBuffers]=useState<Record<string,boolean>>({}),
@@ -1177,8 +1179,16 @@ export default function Dashboard(){
           )}
 
           {tab==='agenda'&&(
-            <>
-              <div className="agenda-header-bar">
+            <div className={agendaExpanded?'agenda-fullscreen':undefined}>
+              {agendaExpanded&&(
+                <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:8,gap:8}}>
+                  <strong style={{fontSize:16}}>Agenda ampliada</strong>
+                  <button type="button" className="btn small" onClick={()=>setAgendaExpanded(false)}>
+                    <Minimize2 size={14}/> Voltar
+                  </button>
+                </div>
+              )}
+              <div className="agenda-header-bar" style={{marginBottom:8}}>
                 <div className="agenda-date-nav">
                   <button type="button" className="icon-btn" aria-label="Dia anterior" onClick={()=>D(shiftIsoDay(date,-1))}><ChevronLeft size={18}/></button>
                   <label className="agenda-date-picker" aria-label="Dia da agenda">
@@ -1212,7 +1222,8 @@ export default function Dashboard(){
                 <button type="button" className="btn primary" onClick={()=>openBooking()}><Plus size={17}/> Novo agendamento</button>
               </div>
 
-              <div className="agenda-kpis">
+              {!agendaExpanded&&(
+              <div className="agenda-kpis" style={{marginBottom:10}}>
                 <article className="agenda-kpi">
                   <span className="agenda-kpi-icon"><CalendarDays size={18}/></span>
                   <div>
@@ -1244,16 +1255,33 @@ export default function Dashboard(){
                 </article>
                 )}
               </div>
+              )}
 
               <div className="agenda-workspace full-width">
-                <section className="card" style={{marginBottom:0}}>
+                <section className="card" style={{marginBottom:0,padding:'12px 14px'}}>
+                  <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,marginBottom:8,flexWrap:'wrap'}}>
+                    <small style={{color:'var(--muted)',flex:1,minWidth:180}}>
+                      {dragAptId
+                        ? 'Modo troca ativo: toque ou solte sobre outro horário em aberto para trocar.'
+                        : 'Toque em um horário para abrir os detalhes ou segure e arraste sobre outro para trocar.'}
+                    </small>
+                    <div style={{display:'flex',gap:6,alignItems:'center'}}>
+                      {dragAptId&&(
+                        <button type="button" className="btn small" onClick={()=>{setDragAptId('');setDragOverAptId('');}}>
+                          Cancelar troca
+                        </button>
+                      )}
+                      {!agendaExpanded&&(
+                        <button type="button" className="btn small" onClick={()=>setAgendaExpanded(true)} title="Ampliar agenda">
+                          <Maximize2 size={13}/> Ampliar
+                        </button>
+                      )}
+                    </div>
+                  </div>
                   {!filteredAppointments.length?(
                     <Empty title="Um dia com espaço para novos clientes." text="Os horários livres aparecem automaticamente no link de agendamento ou você pode criar um agendamento manual apenas com nome e telefone."/>
                   ):(
                     <>
-                      <small style={{display:'block',marginBottom:10,color:'var(--muted)'}}>
-                        Toque em um horário para abrir os detalhes ou arraste um agendamento sobre outro para trocar os horários.
-                      </small>
                       <div className="agenda-timeline">
                       {filteredAppointments.map((a)=>{
                         const durationMins=Math.max(5,Math.round((Date.parse(a.ends)-Date.parse(a.starts))/60000));
@@ -1286,6 +1314,7 @@ export default function Dashboard(){
                               <div
                                 role="button"
                                 tabIndex={0}
+                                data-apt-id={a.id}
                                 draggable={a.status==='booked'&&canReleaseBuffer}
                                 onDragStart={()=>{if(a.status==='booked'&&canReleaseBuffer)setDragAptId(a.id);}}
                                 onDragOver={e=>{if(dragAptId&&dragAptId!==a.id&&a.status==='booked')e.preventDefault();}}
@@ -1301,10 +1330,53 @@ export default function Dashboard(){
                                   }
                                 }}
                                 onDragEnd={()=>{setDragAptId('');setDragOverAptId('');}}
-                                onClick={()=>setSelectedAptId(isSelected?'':a.id)}
+                                onTouchStart={()=>{
+                                  if(a.status!=='booked'||!canReleaseBuffer)return;
+                                  if(touchSwapTimerRef.current)clearTimeout(touchSwapTimerRef.current);
+                                  touchSwapTimerRef.current=setTimeout(()=>{
+                                    setDragAptId(a.id);
+                                    try{navigator.vibrate?.(25);}catch{}
+                                  },350);
+                                }}
+                                onTouchMove={e=>{
+                                  if(touchSwapTimerRef.current){clearTimeout(touchSwapTimerRef.current);touchSwapTimerRef.current=null;}
+                                  if(!dragAptId||!e.touches[0])return;
+                                  const el=document.elementFromPoint(e.touches[0].clientX,e.touches[0].clientY)?.closest('[data-apt-id]');
+                                  const tid=el?.getAttribute('data-apt-id')||'';
+                                  setDragOverAptId(tid&&tid!==dragAptId?tid:'');
+                                }}
+                                onTouchEnd={()=>{
+                                  if(touchSwapTimerRef.current){clearTimeout(touchSwapTimerRef.current);touchSwapTimerRef.current=null;}
+                                  if(dragAptId&&dragOverAptId&&dragOverAptId!==dragAptId){
+                                    const target=filteredAppointments.find(x=>x.id===dragOverAptId);
+                                    if(target?.status==='booked'){
+                                      const src=dragAptId;
+                                      const dst=dragOverAptId;
+                                      setDragAptId('');
+                                      setDragOverAptId('');
+                                      void mutate('swap_appointments',{id1:src,id2:dst},false);
+                                    }
+                                  }
+                                }}
+                                onTouchCancel={()=>{if(touchSwapTimerRef.current){clearTimeout(touchSwapTimerRef.current);touchSwapTimerRef.current=null;}}}
+                                onClick={()=>{
+                                  if(dragAptId){
+                                    if(dragAptId!==a.id&&a.status==='booked'){
+                                      const src=dragAptId;
+                                      setDragAptId('');
+                                      setDragOverAptId('');
+                                      void mutate('swap_appointments',{id1:src,id2:a.id},false);
+                                    }else{
+                                      setDragAptId('');
+                                      setDragOverAptId('');
+                                    }
+                                    return;
+                                  }
+                                  setSelectedAptId(isSelected?'':a.id);
+                                }}
                                 onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelectedAptId(isSelected?'':a.id);}}}
                                 className={'agenda-card status-'+a.status+(isSelected?' selected-apt':'')}
-                                style={isDragTarget?{outline:'2px dashed var(--accent, #0d6e52)',outlineOffset:2}:undefined}
+                                style={isDragTarget?{outline:'2px dashed var(--accent, #0d6e52)',outlineOffset:2}:dragAptId===a.id?{outline:'2px solid var(--accent, #0d6e52)',opacity:0.85}:undefined}
                               >
                                 <div className="agenda-card-main">
                                   <span className="agenda-card-avatar"><User size={16}/></span>
@@ -1489,7 +1561,7 @@ export default function Dashboard(){
                   ))}
                 </section>
               )}
-            </>
+            </div>
           )}
 
           {tab==='clients'&&(
